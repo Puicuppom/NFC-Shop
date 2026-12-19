@@ -1,0 +1,188 @@
+-- NFC Shop · รันทั้งไฟล์ใน Supabase → SQL Editor (รันซ้ำได้)
+-- ใช้ project เดียวกับ PuiJod ได้ ทุกตารางขึ้นต้นด้วย nfc_
+-- เงินทั้งหมดเป็น "เงินจำลอง" ใน NFC Wallet ไม่มีการจ่ายเงินจริง
+
+/* ---------------- POS ร้านจำลอง ---------------- */
+create table if not exists public.nfc_shops (
+  code             text primary key,
+  name             text not null,
+  allow_self_topup boolean not null default true,
+  start_balance    int not null default 500,
+  created_at       timestamptz not null default now()
+);
+
+create table if not exists public.nfc_products (
+  id         bigint generated always as identity primary key,
+  shop       text not null references public.nfc_shops(code) on delete cascade,
+  name       text not null,
+  price      int  not null check (price >= 0),
+  category   text not null default 'ทั่วไป',
+  emoji      text,
+  image      text,               -- รูปย่อ (data URL ~20-40KB)
+  available  boolean not null default true,
+  sort       int not null default 0,
+  created_at timestamptz not null default now()
+);
+create index if not exists nfc_products_shop_idx on public.nfc_products (shop);
+
+create table if not exists public.nfc_wallets (
+  id         text primary key,    -- "<shop>:<device>" หรือ "<shop>:shop" (ลิ้นชักร้าน)
+  shop       text not null,
+  name       text not null,
+  role       text not null check (role in ('buyer','seller','shop')),
+  balance    int  not null default 0 check (balance >= 0),
+  updated_at timestamptz not null default now()
+);
+create index if not exists nfc_wallets_shop_idx on public.nfc_wallets (shop);
+
+create table if not exists public.nfc_orders (
+  id         bigint generated always as identity primary key,
+  shop       text not null,
+  buyer_id   text,
+  buyer_name text not null,
+  items      jsonb not null,
+  total      int  not null check (total >= 0),
+  status     text not null default 'paid' check (status in ('paid','ready','done','cancelled')),
+  created_at timestamptz not null default now()
+);
+create index if not exists nfc_orders_shop_idx on public.nfc_orders (shop, id desc);
+
+create table if not exists public.nfc_txns (
+  id         bigint generated always as identity primary key,
+  shop       text not null,
+  wallet_id  text not null,
+  amount     int  not null,
+  kind       text not null,       -- topup | pay | sale | refund | adjust
+  note       text,
+  order_id   bigint,
+  created_at timestamptz not null default now()
+);
+create index if not exists nfc_txns_wallet_idx on public.nfc_txns (wallet_id, id desc);
+
+/* ---------- functions (ตัด/เติมเงินแบบ transaction เดียว) ---------- */
+create or replace function public.nfc_ensure_wallet(p_id text, p_shop text, p_name text, p_role text)
+returns public.nfc_wallets language plpgsql security definer set search_path = public as $$
+declare w public.nfc_wallets; v_start int;
+begin
+  select * into w from nfc_wallets where id = p_id;
+  if found then
+    if w.name <> p_name then update nfc_wallets set name = p_name where id = p_id returning * into w; end if;
+    return w;
+  end if;
+  select case when p_role = 'buyer' then start_balance else 0 end into v_start from nfc_shops where code = p_shop;
+  insert into nfc_wallets(id, shop, name, role, balance) values (p_id, p_shop, p_name, p_role, coalesce(v_start, 0)) returning * into w;
+  if coalesce(v_start, 0) > 0 then
+    insert into nfc_txns(shop, wallet_id, amount, kind, note) values (p_shop, p_id, v_start, 'topup', 'เงินตั้งต้น');
+  end if;
+  return w;
+end $$;
+
+create or replace function public.nfc_topup(p_wallet text, p_amount int, p_note text default 'เติมเงิน')
+returns int language plpgsql security definer set search_path = public as $$
+declare v_bal int; v_shop text;
+begin
+  if abs(p_amount) > 100000 then raise exception 'AMOUNT_TOO_LARGE'; end if;
+  select balance, shop into v_bal, v_shop from nfc_wallets where id = p_wallet for update;
+  if v_bal is null then raise exception 'NO_WALLET'; end if;
+  if v_bal + p_amount < 0 then raise exception 'NOT_ENOUGH'; end if;
+  update nfc_wallets set balance = balance + p_amount, updated_at = now() where id = p_wallet;
+  insert into nfc_txns(shop, wallet_id, amount, kind, note)
+    values (v_shop, p_wallet, p_amount, case when p_amount >= 0 then 'topup' else 'adjust' end, p_note);
+  return v_bal + p_amount;
+end $$;
+
+create or replace function public.nfc_place_order(p_shop text, p_buyer text, p_buyer_name text, p_items jsonb, p_total int, p_status text default 'paid')
+returns bigint language plpgsql security definer set search_path = public as $$
+declare v_bal int; v_id bigint; v_till text := p_shop || ':shop';
+begin
+  if p_total < 0 then raise exception 'BAD_TOTAL'; end if;
+  if p_buyer is not null then
+    select balance into v_bal from nfc_wallets where id = p_buyer and shop = p_shop for update;
+    if v_bal is null then raise exception 'NO_WALLET'; end if;
+    if v_bal < p_total then raise exception 'NOT_ENOUGH'; end if;
+    update nfc_wallets set balance = balance - p_total, updated_at = now() where id = p_buyer;
+  end if;
+  insert into nfc_wallets(id, shop, name, role, balance) values (v_till, p_shop, 'ลิ้นชักร้าน', 'shop', 0) on conflict (id) do nothing;
+  update nfc_wallets set balance = balance + p_total, updated_at = now() where id = v_till;
+  insert into nfc_orders(shop, buyer_id, buyer_name, items, total, status)
+    values (p_shop, p_buyer, p_buyer_name, p_items, p_total, p_status) returning id into v_id;
+  if p_buyer is not null then
+    insert into nfc_txns(shop, wallet_id, amount, kind, note, order_id) values (p_shop, p_buyer, -p_total, 'pay', 'ออเดอร์ #' || v_id, v_id);
+  end if;
+  insert into nfc_txns(shop, wallet_id, amount, kind, note, order_id) values (p_shop, v_till, p_total, 'sale', 'ขาย #' || v_id || ' · ' || p_buyer_name, v_id);
+  return v_id;
+end $$;
+
+create or replace function public.nfc_cancel_order(p_id bigint)
+returns void language plpgsql security definer set search_path = public as $$
+declare o public.nfc_orders; v_till text;
+begin
+  select * into o from nfc_orders where id = p_id for update;
+  if not found or o.status in ('cancelled','done') then return; end if;
+  v_till := o.shop || ':shop';
+  update nfc_orders set status = 'cancelled' where id = p_id;
+  update nfc_wallets set balance = greatest(0, balance - o.total), updated_at = now() where id = v_till;
+  insert into nfc_txns(shop, wallet_id, amount, kind, note, order_id) values (o.shop, v_till, -o.total, 'refund', 'ยกเลิก #' || p_id, p_id);
+  if o.buyer_id is not null then
+    update nfc_wallets set balance = balance + o.total, updated_at = now() where id = o.buyer_id;
+    insert into nfc_txns(shop, wallet_id, amount, kind, note, order_id) values (o.shop, o.buyer_id, o.total, 'refund', 'คืนเงิน #' || p_id, p_id);
+  end if;
+end $$;
+
+grant execute on function public.nfc_ensure_wallet, public.nfc_topup, public.nfc_place_order, public.nfc_cancel_order to anon, authenticated;
+
+/* ---------------- RLS ----------------
+   แอปเล่นได้โดยไม่ต้องล็อกอิน: อ่านได้ทุกตาราง, แก้ร้าน/เมนู/สถานะออเดอร์ได้
+   ยอดเงินใน wallet เปลี่ยนได้ผ่าน function ด้านบนเท่านั้น */
+alter table public.nfc_shops    enable row level security;
+alter table public.nfc_products enable row level security;
+alter table public.nfc_wallets  enable row level security;
+alter table public.nfc_orders   enable row level security;
+alter table public.nfc_txns     enable row level security;
+
+drop policy if exists nfc_shops_all    on public.nfc_shops;
+drop policy if exists nfc_products_all on public.nfc_products;
+drop policy if exists nfc_wallets_read on public.nfc_wallets;
+drop policy if exists nfc_wallets_till on public.nfc_wallets;
+drop policy if exists nfc_orders_read  on public.nfc_orders;
+drop policy if exists nfc_orders_upd   on public.nfc_orders;
+drop policy if exists nfc_txns_read    on public.nfc_txns;
+
+create policy nfc_shops_all    on public.nfc_shops    for all    to anon, authenticated using (true) with check (true);
+create policy nfc_products_all on public.nfc_products for all    to anon, authenticated using (true) with check (true);
+create policy nfc_wallets_read on public.nfc_wallets  for select to anon, authenticated using (true);
+create policy nfc_wallets_till on public.nfc_wallets  for insert to anon, authenticated with check (role = 'shop' and balance = 0);
+create policy nfc_orders_read  on public.nfc_orders   for select to anon, authenticated using (true);
+create policy nfc_orders_upd   on public.nfc_orders   for update to anon, authenticated using (true) with check (status in ('paid','ready','done'));
+create policy nfc_txns_read    on public.nfc_txns     for select to anon, authenticated using (true);
+
+/* ---------------- Realtime (ให้คนขาย/คนซื้อต่างเครื่องเห็นกันทันที) ---------------- */
+do $$
+declare t text;
+begin
+  foreach t in array array['nfc_shops','nfc_products','nfc_wallets','nfc_orders'] loop
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+/* ---------------- มินิเกม (game.html) ---------------- */
+create table if not exists public.nfc_saves (
+  device_id uuid primary key, player_name text not null default 'เชฟนิรนาม', day int not null default 1,
+  money int not null default 0, best int not null default 0, unlocked jsonb not null default '[]'::jsonb,
+  upgrades jsonb not null default '{}'::jsonb, updated_at timestamptz not null default now()
+);
+create table if not exists public.nfc_scores (
+  id bigint generated always as identity primary key, device_id uuid not null, player_name text not null,
+  score int not null check (score >= 0 and score < 100000), day int not null, served int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.nfc_saves  enable row level security;
+alter table public.nfc_scores enable row level security;
+drop policy if exists "nfc_saves_rw" on public.nfc_saves;
+drop policy if exists "nfc_scores_read" on public.nfc_scores;
+drop policy if exists "nfc_scores_write" on public.nfc_scores;
+create policy "nfc_saves_rw"     on public.nfc_saves  for all    to anon, authenticated using (true) with check (true);
+create policy "nfc_scores_read"  on public.nfc_scores for select to anon, authenticated using (true);
+create policy "nfc_scores_write" on public.nfc_scores for insert to anon, authenticated with check (true);

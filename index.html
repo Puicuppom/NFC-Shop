@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#d62027" />
+  <title>NFC POS – ร้านจำลองของน้องเชฟ</title>
+  <link rel="icon" href="assets/favicon.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="pos.css" />
+</head>
+<body>
+  <!-- ===== LOGIN / ROLE ===== -->
+  <section id="v-login" class="view">
+    <div class="stripes"></div>
+    <div class="card login">
+      <div class="badge"><img src="assets/icon-512.png" alt="NFC" /></div>
+      <h1 class="logo">NFC</h1>
+      <p class="sub">ร้านจำลองของน้องเชฟ · ใช้เงินปลอมใน NFC Wallet</p>
+      <img class="mascot" src="assets/mascot.png" alt="" />
+      <label class="field"><span>ชื่อของฉัน</span><input id="in-name" maxlength="20" placeholder="เช่น น้องปุ้ย" /></label>
+      <label class="field"><span>รหัสร้าน (เล่นด้วยกันให้ใช้รหัสเดียวกัน)</span><input id="in-shop" maxlength="20" placeholder="NFC" /></label>
+      <p class="label">เลือกบทบาท</p>
+      <div class="roles">
+        <button class="role" data-role="seller"><span>🧑‍🍳</span><b>คนขาย</b><small>เพิ่มเมนู รับออเดอร์ คิดเงิน</small></button>
+        <button class="role" data-role="buyer"><span>🧒</span><b>คนซื้อ</b><small>เลือกของ จ่ายด้วย Wallet</small></button>
+      </div>
+      <a class="game-link" href="game.html">🎮 มินิเกมเปิดร้าน NFC</a>
+      <div class="mode" id="mode-line"></div>
+    </div>
+  </section>
+
+  <!-- ===== APP ===== -->
+  <section id="v-app" class="view">
+    <header class="top">
+      <div class="brand"><img src="assets/favicon.png" alt="" /><div><b>NFC</b><small id="shop-name">ร้าน</small></div></div>
+      <button class="chip wallet-chip" id="wallet-chip">👛 <b id="wallet-bal">0</b></button>
+      <button class="chip" id="btn-switch" title="เปลี่ยนบทบาท"><span id="role-badge">🧑‍🍳 คนขาย</span> ⇄</button>
+    </header>
+    <main id="main"></main>
+    <nav class="tabs" id="tabs"></nav>
+  </section>
+
+  <!-- ===== MODAL ===== -->
+  <div class="overlay" id="overlay"><div class="sheet" id="sheet"></div></div>
+  <div class="toast" id="toast"></div>
+  <input type="file" id="file-pick" accept="image/*" hidden />
+
+  <script src="config.js"></script>
+  <script type="module" src="pos.js"></script>
+</body>
+</html>

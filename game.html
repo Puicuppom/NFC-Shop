@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="theme-color" content="#d62027" />
+  <title>NFC – น้องเชฟไก่ทอด | เกม POS เปิดร้าน</title>
+  <link rel="icon" href="assets/favicon.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="game.css" />
+</head>
+<body>
+  <!-- ========== TITLE ========== -->
+  <section id="screen-title" class="screen active">
+    <div class="stripes"></div>
+    <div class="title-card">
+      <div class="logo-badge"><img src="assets/icon-512.png" alt="NFC" /></div>
+      <h1 class="logo">NFC</h1>
+      <p class="logo-sub">Nong's Fried Chicken · น้องเชฟไก่ทอด</p>
+      <img class="mascot-big" src="assets/mascot.png" alt="น้องเชฟ" />
+      <label class="field">
+        <span>ชื่อผู้จัดการร้าน</span>
+        <input id="player-name" maxlength="16" placeholder="เช่น เชฟปุ้ย" />
+      </label>
+      <div class="save-line" id="save-line"></div>
+      <button class="btn btn-big" id="btn-play">🍗 เปิดร้าน!</button>
+      <div class="row">
+        <button class="btn btn-ghost" id="btn-shop-title">🛒 อัปเกรดร้าน</button>
+        <button class="btn btn-ghost" id="btn-board">🏆 อันดับ</button>
+        <button class="btn btn-ghost" id="btn-help">❓ วิธีเล่น</button>
+        <a class="btn btn-ghost" href="index.html" style="text-decoration:none">🧾 ไปหน้า POS</a>
+      </div>
+      <div class="cloud" id="cloud-status">☁️ กำลังเชื่อมต่อ…</div>
+    </div>
+  </section>
+
+  <!-- ========== GAME ========== -->
+  <section id="screen-game" class="screen">
+    <header class="hud">
+      <div class="hud-brand"><img src="assets/favicon.png" alt="" /> NFC</div>
+      <div class="hud-item">📅 วันที่ <b id="hud-day">1</b></div>
+      <div class="hud-item">⏱ <b id="hud-time">90</b></div>
+      <div class="hud-item">💰 <b id="hud-money">0</b></div>
+      <div class="hud-item" id="hud-hearts">❤️❤️❤️</div>
+      <button class="btn btn-mini" id="btn-pause">⏸</button>
+    </header>
+
+    <div class="game-body">
+      <!-- counter / customers -->
+      <div class="counter">
+        <div class="queue" id="queue"></div>
+        <div class="active-customer" id="active-customer">
+          <div class="cust-face" id="cust-face">🙂</div>
+          <div class="bubble" id="cust-bubble">รอลูกค้าสักครู่…</div>
+          <div class="patience"><div id="patience-bar"></div></div>
+        </div>
+        <img class="mascot-side" src="assets/mascot.png" alt="" />
+      </div>
+
+      <!-- POS -->
+      <div class="pos">
+        <div class="pos-menu" id="pos-menu"></div>
+        <div class="pos-ticket">
+          <div class="ticket-head">🧾 บิล</div>
+          <div class="ticket-lines" id="ticket-lines"><div class="empty">แตะเมนูเพื่อเพิ่ม</div></div>
+          <div class="ticket-total">รวม <b id="ticket-total">0</b> ฿</div>
+          <div class="row">
+            <button class="btn btn-ghost btn-small" id="btn-clear">ล้าง</button>
+            <button class="btn btn-small" id="btn-checkout">💳 เช็คบิล</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- change / payment overlay -->
+    <div class="overlay" id="pay-overlay">
+      <div class="modal pay">
+        <h2>💵 รับเงิน & ทอนเงิน</h2>
+        <div class="pay-grid">
+          <div>ยอดบิล</div><b id="pay-total">0</b>
+          <div>ลูกค้าจ่าย</div><b id="pay-given">0</b>
+          <div>ต้องทอน</div><b id="pay-need" class="need">?</b>
+          <div>ทอนไปแล้ว</div><b id="pay-change">0</b>
+        </div>
+        <div class="cash" id="cash-buttons"></div>
+        <div class="hint" id="pay-hint"></div>
+        <div class="row">
+          <button class="btn btn-ghost btn-small" id="btn-change-reset">เริ่มทอนใหม่</button>
+          <button class="btn btn-small" id="btn-change-ok">✅ ทอนเงิน</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="pause-overlay">
+      <div class="modal">
+        <h2>⏸ พักร้าน</h2>
+        <button class="btn btn-big" id="btn-resume">เปิดร้านต่อ</button>
+        <button class="btn btn-ghost" id="btn-quit">ปิดร้านวันนี้ (ออก)</button>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </section>
+
+  <!-- ========== SUMMARY ========== -->
+  <section id="screen-summary" class="screen">
+    <div class="stripes"></div>
+    <div class="modal summary">
+      <img class="mascot-mid" src="assets/mascot.png" alt="" />
+      <h2>ปิดร้าน วันที่ <span id="sum-day">1</span></h2>
+      <div class="stars" id="sum-stars">⭐⭐⭐</div>
+      <div class="pay-grid">
+        <div>ลูกค้าที่บริการ</div><b id="sum-served">0</b>
+        <div>ลูกค้าเดินออก</div><b id="sum-missed">0</b>
+        <div>ยอดขาย</div><b id="sum-sales">0</b>
+        <div>ทิป</div><b id="sum-tips">0</b>
+        <div>ทอนผิด</div><b id="sum-wrong">0</b>
+        <div>รายได้วันนี้</div><b id="sum-total" class="need">0</b>
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost" id="btn-sum-shop">🛒 อัปเกรด</button>
+        <button class="btn" id="btn-next">➡️ วันถัดไป</button>
+      </div>
+      <button class="btn btn-ghost btn-small" id="btn-sum-home">🏠 หน้าแรก</button>
+    </div>
+  </section>
+
+  <!-- ========== SHOP ========== -->
+  <section id="screen-shop" class="screen">
+    <div class="stripes"></div>
+    <div class="modal shop">
+      <h2>🛒 อัปเกรดร้าน NFC</h2>
+      <div class="wallet">เงินในกระเป๋า 💰 <b id="shop-money">0</b> ฿</div>
+      <h3>เมนูใหม่</h3>
+      <div class="shop-list" id="shop-menu"></div>
+      <h3>ของแต่งร้าน</h3>
+      <div class="shop-list" id="shop-upgrades"></div>
+      <button class="btn" id="btn-shop-back">กลับ</button>
+    </div>
+  </section>
+
+  <!-- ========== LEADERBOARD ========== -->
+  <section id="screen-board" class="screen">
+    <div class="stripes"></div>
+    <div class="modal">
+      <h2>🏆 ผู้จัดการร้านยอดเยี่ยม</h2>
+      <p class="muted">รายได้สูงสุดต่อวัน</p>
+      <ol class="board" id="board-list"><li>กำลังโหลด…</li></ol>
+      <button class="btn" id="btn-board-back">กลับ</button>
+    </div>
+  </section>
+
+  <!-- ========== HELP ========== -->
+  <div class="overlay" id="help-overlay">
+    <div class="modal">
+      <h2>❓ วิธีเล่น</h2>
+      <ol class="help">
+        <li>ลูกค้าจะมาสั่งอาหารที่เคาน์เตอร์ 🗨️</li>
+        <li>แตะเมนูบน POS ให้ตรงกับออเดอร์ (แตะรายการในบิลเพื่อลบ)</li>
+        <li>กด <b>เช็คบิล</b> → ลูกค้าจ่ายเงิน → กดแบงก์/เหรียญเพื่อ <b>ทอนเงิน</b> ให้ถูก</li>
+        <li>บริการเร็ว = ได้ทิปมาก 💸 ถ้าลูกค้ารอนานจะเดินออก (เสียหัวใจ ❤️)</li>
+        <li>หัวใจหมดหรือหมดเวลา = ปิดร้าน นำเงินไปอัปเกรดร้านได้</li>
+      </ol>
+      <button class="btn" id="btn-help-close">เข้าใจแล้ว!</button>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
