@@ -86,10 +86,20 @@ document.querySelectorAll('.role').forEach(b => b.onclick = () => {
   saveMe(); enter();
 });
 const saveMe = () => localStorage.setItem('nfc_me', JSON.stringify(S.me));
+// แตะปุ่มบทบาทมุมขวาบน = สลับ คนขาย ⇄ คนซื้อ ทันที (ร้านที่เปิดอยู่ยังเปิดต่อ)
 $('#btn-switch').onclick = async () => {
-  if (S.me.role === 'seller' && shopLive(S.shop) && confirm('ปิดร้านก่อนออกไหม?\n(ตกลง = ปิดร้าน, ยกเลิก = ร้านยังเปิดอยู่)')) await setShopOpen(false);
-  $('#v-app').classList.remove('on'); $('#v-login').classList.add('on');
+  if (S.switching) return; S.switching = true;
+  try {
+    if (S.me.role === 'seller') S.myShopOpen = shopLive(S.shop);
+    const to = S.me.role === 'seller' ? 'buyer' : 'seller';
+    S.me = { ...S.me, role: to, shop: to === 'seller' ? mySellerShop() : null };
+    saveMe(); S.cart = {};
+    await enter();
+    sfx.tap();
+    toast(to === 'seller' ? '🧑‍🍳 สลับเป็นคนขายแล้ว' : `🧒 สลับเป็นคนซื้อแล้ว${S.myShopOpen ? ' · ร้านของเรายังเปิดอยู่' : ''}`, 'good');
+  } finally { S.switching = false; }
 };
+const openProfile = () => { $('#v-app').classList.remove('on'); $('#v-login').classList.add('on'); };
 $('#btn-shops').onclick = () => { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; refresh(); };
 
 let heartbeatT;
@@ -109,7 +119,10 @@ async function enter() {
   $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
   $('#v-login').classList.remove('on'); $('#v-app').classList.add('on');
   clearInterval(heartbeatT);
-  heartbeatT = setInterval(() => { if (S.me.role === 'seller' && S.shop?.is_open) S.store.heartbeat(); }, 30000);
+  heartbeatT = setInterval(() => {
+    const mine = mySellerShop();
+    if (S.me.role === 'seller' ? S.shop?.is_open : S.myShopOpen) S.store.heartbeat(mine);
+  }, 30000);
   await refresh();
   showMode();
 }
@@ -137,6 +150,7 @@ async function claimDaily() {
 setInterval(() => { if (S.me.role === 'buyer' && S.store && myWallet()?.last_daily && myWallet().last_daily < bkkToday()) claimDaily().then(refresh); }, 60000);
 async function setShopOpen(open) {
   await S.store.setOpen(open);
+  S.myShopOpen = open;
   if (open) { sfx.bell(); toast('🟢 เปิดร้านแล้ว! รอลูกค้าเลย', 'good'); } else toast('🔒 ปิดร้านแล้ว');
   await refresh();
 }
@@ -401,6 +415,7 @@ function vWallet() {
       : '<p class="muted">ร้านนี้ยังไม่มีงานให้ทำ</p>'}
     ${myTopups().length ? `<div class="list" style="margin-top:10px">${myTopups().slice(0, 5).map(topupRow).join('')}</div>` : ''}
     <h3>ประวัติ</h3>${txnList()}
+    <button class="linkbtn" data-act="profile">👤 เปลี่ยนชื่อ / รูป / ออกจากระบบ</button>
     <p class="ver">${verText()}</p>`;
 }
 
@@ -571,6 +586,7 @@ function vShopInfo() {
       <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00 น.) · หาเงินเพิ่มได้ด้วยการทำงานแลกเงิน</p>
       <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
       <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
+      <button class="linkbtn" data-act="profile">👤 เปลี่ยนชื่อ / รูป / ออกจากระบบ</button>
       <p class="ver">${verText()}</p>
     </div>
     <h3>ประวัติลิ้นชัก</h3>${txnList()}`;
@@ -633,6 +649,7 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'profile': return openProfile();
     case 'save-job': {
       const title = $('#ej-title').value.trim(), reward = Math.round(+$('#ej-reward').value || 0);
       if (!title) { shake($('#ej-title')); return toast('ใส่ชื่องานก่อนนะ'); }

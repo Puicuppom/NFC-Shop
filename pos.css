@@ -337,3 +337,4 @@ main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
 .topreq { flex-wrap: wrap; }
 .topreq > .row { width: 100%; justify-content: flex-end; }
 .ver { font-size: 11px; color: #b9a395; text-align: center; margin-top: 8px; letter-spacing: .3px; }
+main .linkbtn { display: block; margin: 16px auto 0; }

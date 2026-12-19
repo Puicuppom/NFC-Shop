@@ -51,7 +51,7 @@ class LocalStore {
   async getShop() { return this.db().shops[this.shop] || null; }
   async updateShop(patch) { const db = this.db(); Object.assign(db.shops[this.shop], patch); this.write(db); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
-  async heartbeat() { const db = this.db(); if (db.shops[this.shop]) { db.shops[this.shop].last_seen = nowIso(); this.write(db, true); } }
+  async heartbeat(code = this.shop) { const db = this.db(); if (db.shops[code]) { db.shops[code].last_seen = nowIso(); this.write(db, true); } }
 
   async listProducts() { return this.db().products.filter(p => p.shop === this.shop).sort((a, b) => a.sort - b.sort || a.id - b.id); }
   async upsertProduct(p) {
@@ -213,7 +213,7 @@ class SupaStore {
   async getShop() { return this.ok(await this.sb.from('nfc_shops').select('*').eq('code', this.shop).maybeSingle()); }
   async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
-  async heartbeat() { if (this.shop) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', this.shop); }
+  async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
   async listProducts() { return this.ok(await this.sb.from('nfc_products').select('*').eq('shop', this.shop).order('sort').order('id')); }
   async upsertProduct(p) {
