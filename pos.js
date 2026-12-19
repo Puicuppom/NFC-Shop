@@ -469,8 +469,9 @@ function productSheet(p, draft) {
     <div class="emojis">${EMOJIS.map(x => `<button data-emoji="${x}">${x}</button>`).join('')}</div>
     <label class="field"><span>ชื่อเมนู</span><input id="p-name" maxlength="40" value="${esc(e.name)}" placeholder="เช่น ไก่ทอดสูตรน้องเชฟ" /></label>
     <div class="row"><label class="field grow"><span>ราคา (บาทจำลอง)</span><input id="p-price" type="number" min="0" inputmode="numeric" value="${esc(e.price)}" /></label>
-      <label class="field grow"><span>หมวด</span><input id="p-cat" list="cat-list" maxlength="20" value="${esc(e.category)}" placeholder="ไก่ / เครื่องดื่ม" />
-      <datalist id="cat-list">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label></div>
+      <label class="field grow"><span>หมวด</span><input id="p-cat" maxlength="20" value="${esc(e.category)}" placeholder="พิมพ์หมวดใหม่" autocomplete="off" /></label></div>
+    ${cats.length ? `<div class="catpick"><small class="muted">แตะเลือกหมวดที่มีอยู่</small><div class="chips">${cats.map(c =>
+      `<button class="chip-btn ${c === e.category ? 'on' : ''}" data-pickcat="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>` : ''}
     <label class="toggle"><input type="checkbox" id="p-avail" ${e.available ? 'checked' : ''}/> เปิดขาย</label>
     <div class="row" style="margin-top:10px">
       ${p ? `<button class="btn ghost" data-act="del-prod">🗑 ลบ</button>` : ''}
@@ -623,6 +624,11 @@ document.addEventListener('click', async e => {
   if (d.idea) { const [emoji, title, reward] = d.idea.split('|'); await S.store.upsertJob({ emoji, title, reward: +reward }); toast('เพิ่มงานแล้ว'); return refresh(); }
   if (d.deljob) { if (!confirm('ลบงานนี้?')) return; await S.store.deleteJob(+d.deljob); closeSheet(); toast('ลบงานแล้ว'); return refresh(); }
   if (d.editjob) return editJobSheet(S.jobs.find(j => j.id === +d.editjob));
+  if (d.pickcat !== undefined && S.editing) {
+    $('#p-cat').value = d.pickcat; S.editing.category = d.pickcat;
+    document.querySelectorAll('[data-pickcat]').forEach(b => b.classList.toggle('on', b.dataset.pickcat === d.pickcat));
+    sfx.tap(); return;
+  }
   if (d.jemoji && S.editJob) { S.editJob.emoji = d.jemoji; $('#ej-emo').textContent = d.jemoji; return; }
   if (d.approve || d.deny) {
     try { await S.store.decideTopup(+(d.approve || d.deny), !!d.approve); if (d.approve) { sfx.ching(); toast('✅ จ่ายค่าจ้างแล้ว เงินเข้า Wallet ลูกค้า', 'good'); } else toast('ส่งกลับให้ทำใหม่แล้ว'); await refresh(); }
