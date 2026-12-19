@@ -132,7 +132,7 @@ async function enterShop(code, silent) {
   await S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' });
   await claimDaily();
   if (S.me.avatar !== undefined) await S.store.setAvatar(myWalletId(), S.me.avatar || null).catch(() => {});
-  S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.cart = {}; S.seenOrders = null; S.seenTopups = null; S.seenTopups = null;
+  S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.catIdx = 0; S.cart = {}; S.seenOrders = null; S.seenTopups = null; S.seenTopups = null;
   if (!silent) { $('#main').scrollTop = 0; await refresh(); }
 }
 async function syncAvatar() {
@@ -292,11 +292,44 @@ $('#tabs').addEventListener('click', e => {
 });
 $('#wallet-chip').onclick = () => { if (!inShop()) return; S.tab = S.me.role === 'seller' ? 'shopinfo' : 'wallet'; render(); };
 
-function catChips() {
-  const cats = ['ทั้งหมด', ...new Set(S.products.map(p => p.category || 'ทั่วไป'))];
-  if (!cats.includes(S.cat)) S.cat = 'ทั้งหมด';
-  return `<div class="cats">${cats.map(c => `<button data-cat="${esc(c)}" class="${c === S.cat ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>`;
+// เมนูลูกค้า: จัดกลุ่มตามหมวด (เรียงตามลำดับที่คนขายเพิ่ม) ในแต่ละหมวดของที่ยังขายอยู่มาก่อน ของหมดไว้ท้าย
+function menuGroups() {
+  const groups = new Map();
+  S.products.forEach(p => { const c = p.category || 'ทั่วไป'; if (!groups.has(c)) groups.set(c, []); groups.get(c).push(p); });
+  return [...groups].map(([cat, items]) => ({ cat, items: items.sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0)) }))
+    .sort((a, b) => (b.items.some(p => p.available) ? 1 : 0) - (a.items.some(p => p.available) ? 1 : 0));   // หมวดที่หมดทั้งหมวดไว้ท้ายสุด
 }
+function catChips(groups) {
+  if (groups.length < 2) return '';
+  return `<div class="cats sticky">${groups.map((g, i) => `<button data-jump="${i}" class="${i === (S.catIdx || 0) ? 'on' : ''}">${esc(g.cat)} <small>${g.items.length}</small></button>`).join('')}</div>`;
+}
+function groupedMenu(groups) {
+  return groups.map((g, i) => `<section class="catsec" id="cat-${i}">
+      <h3 class="cathead">${esc(g.cat)} <small>${g.items.filter(p => p.available).length}/${g.items.length} เมนู</small></h3>
+      <div class="grid">${g.items.map(p => prodCard(p, S.cart)).join('')}</div></section>`).join('');
+}
+function jumpToCat(i) {
+  const main = $('#main'), sec = $('#cat-' + i); if (!sec) return;
+  const chips = main.querySelector('.cats.sticky');
+  S.catIdx = i; S.jumping = Date.now();
+  const top = main.scrollTop + sec.getBoundingClientRect().top - main.getBoundingClientRect().top - (chips?.offsetHeight || 0) + 4;
+  main.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  markChip(i);
+}
+function markChip(i) {
+  document.querySelectorAll('.cats.sticky [data-jump]').forEach(b => b.classList.toggle('on', +b.dataset.jump === i));
+  // เลื่อนแถบหมวดแนวนอนให้ปุ่มที่เลือกอยู่กลาง (ไม่ใช้ scrollIntoView เพราะจะไปเลื่อนทั้งหน้า)
+  const bar = document.querySelector('.cats.sticky'), btn = bar?.querySelector(`[data-jump="${i}"]`);
+  if (bar && btn) bar.scrollTo({ left: btn.offsetLeft - bar.clientWidth / 2 + btn.offsetWidth / 2, behavior: 'smooth' });
+}
+// เลื่อนดูเมนูแล้วปุ่มหมวดด้านบนเปลี่ยนตาม
+$('#main').addEventListener('scroll', () => {
+  if (S.tab !== 'menu' || Date.now() - (S.jumping || 0) < 700) return;
+  const main = $('#main'), chips = main.querySelector('.cats.sticky'); if (!chips) return;
+  const secs = [...main.querySelectorAll('.catsec')], line = chips.getBoundingClientRect().bottom + 20;
+  let cur = 0; secs.forEach((sec, i) => { if (sec.getBoundingClientRect().top <= line) cur = i; });
+  if (cur !== S.catIdx) { S.catIdx = cur; markChip(cur); }
+}, { passive: true });
 const visibleProducts = () => S.products.filter(p => S.cat === 'ทั้งหมด' || (p.category || 'ทั่วไป') === S.cat)
   .sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0));
 function prodCard(p, cart) {
@@ -324,10 +357,12 @@ function closedBanner() {
 }
 function vMenu() {
   const n = cartCount(S.cart);
-  return `${closedBanner()}<div class="shophead">${S.shop?.logo ? `<img src="${S.shop.logo}" alt="">` : ''}<h2>${esc(S.shop?.name || '')} ยินดีต้อนรับ 👋</h2></div>${catChips()}
+  const groups = menuGroups();
+  if ((S.catIdx || 0) >= groups.length) S.catIdx = 0;
+  return `${closedBanner()}<div class="shophead">${S.shop?.logo ? `<img src="${S.shop.logo}" alt="">` : ''}<h2>${esc(S.shop?.name || '')} ยินดีต้อนรับ 👋</h2></div>${catChips(groups)}
     ${S.products.length ? (isWide()
-        ? `<div class="pos"><div class="grid">${visibleProducts().map(p => prodCard(p, S.cart)).join('')}</div><div class="ticket sidecart">${cartContent(true)}</div></div>`
-        : `<div class="grid">${visibleProducts().map(p => prodCard(p, S.cart)).join('')}</div>`)
+        ? `<div class="pos"><div>${groupedMenu(groups)}</div><div class="ticket sidecart">${cartContent(true)}</div></div>`
+        : groupedMenu(groups))
       : `<div class="empty"><div class="big">🍽️</div>ร้านยังไม่มีเมนู รอคนขายเพิ่มก่อนนะ</div>`}
     ${n && !isWide() ? `<div class="cartbar"><div class="grow">🛒 ${n} ชิ้น<br><b>${fmt(cartTotal(S.cart))} ฿</b></div>
       <button class="btn green" data-act="open-cart">ดูตะกร้า & สั่ง</button></div>` : ''}`;
@@ -640,7 +675,7 @@ document.addEventListener('click', async e => {
   const d = t.dataset;
 
   if (d.shop) { await enterShop(d.shop); return; }
-  if (d.cat) { S.cat = d.cat; return render(); }
+  if (d.jump !== undefined) return jumpToCat(+d.jump);
   if (d.add) {
     const p = product(+d.add);
     if (!p?.available) return toast('เมนูนี้หมดแล้ว 😢');
