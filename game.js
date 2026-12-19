@@ -37,13 +37,7 @@ let save = { ...defaultSave(), ...(JSON.parse(localStorage.getItem(LS_KEY) || 'n
 
 const cfg = window.NFC_CONFIG || {};
 let sb = null;
-async function initSupabase() {
-  if (!cfg.SUPABASE_URL || !cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_URL.includes('YOUR_')) return;
-  try {
-    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-    sb = createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
-  } catch { sb = null; }
-}
+async function initSupabase() { sb = null; } // มินิเกมเก็บเซฟ/คะแนนในเครื่องเท่านั้น
 
 function persist() {
   save.updatedAt = Date.now();
@@ -63,7 +57,7 @@ function pushCloud() {
   }, 600);
 }
 async function pullCloud() {
-  if (!sb) { setCloud('💾 โหมดออฟไลน์ (ยังไม่ได้ตั้งค่า Supabase ใน config.js)'); return; }
+  if (!sb) { setCloud('💾 เซฟเกมไว้ในเครื่องนี้'); return; }
   const { data, error } = await sb.from('nfc_saves').select('*').eq('device_id', deviceId).maybeSingle();
   if (error) { setCloud('⚠️ เชื่อม Supabase ไม่ได้ – เล่นแบบออฟไลน์'); return; }
   if (data && new Date(data.updated_at).getTime() > (save.updatedAt || 0)) {

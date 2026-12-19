@@ -41,7 +41,7 @@ class LocalStore {
   async claimShop({ code, name, ownerName, ownerDevice, ownerAvatar = null }) {
     const db = this.db();
     if (!db.shops[code]) {
-      db.shops[code] = { code, name, allow_self_topup: true, start_balance: 500, is_open: false, last_seen: null };
+      db.shops[code] = { code, name, is_open: false, last_seen: null };
       db.wallets.push({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 });
     }
     Object.assign(db.shops[code], { owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar });

@@ -167,27 +167,6 @@ begin
   end loop;
 end $$;
 
-/* ---------------- มินิเกม (game.html) ---------------- */
-create table if not exists public.nfc_saves (
-  device_id uuid primary key, player_name text not null default 'เชฟนิรนาม', day int not null default 1,
-  money int not null default 0, best int not null default 0, unlocked jsonb not null default '[]'::jsonb,
-  upgrades jsonb not null default '{}'::jsonb, updated_at timestamptz not null default now()
-);
-create table if not exists public.nfc_scores (
-  id bigint generated always as identity primary key, device_id uuid not null, player_name text not null,
-  score int not null check (score >= 0 and score < 100000), day int not null, served int not null default 0,
-  created_at timestamptz not null default now()
-);
-alter table public.nfc_saves  enable row level security;
-alter table public.nfc_scores enable row level security;
-drop policy if exists "nfc_saves_rw" on public.nfc_saves;
-drop policy if exists "nfc_scores_read" on public.nfc_scores;
-drop policy if exists "nfc_scores_write" on public.nfc_scores;
-create policy "nfc_saves_rw"     on public.nfc_saves  for all    to anon, authenticated using (true) with check (true);
-create policy "nfc_scores_read"  on public.nfc_scores for select to anon, authenticated using (true);
-create policy "nfc_scores_write" on public.nfc_scores for insert to anon, authenticated with check (true);
-
-
 -- ===== อัปเดต 2 (ดู update-2-open-shop.sql) =====
 -- NFC Shop · อัปเดต 2: เปิด/ปิดร้าน + เลือกร้าน + Wallet คนซื้อใบเดียวใช้ได้ทุกร้าน
 -- รันหลัง schema.sql (รันซ้ำได้)
@@ -556,3 +535,10 @@ do $$ begin
     alter publication supabase_realtime add table public.nfc_jobs;
   end if;
 end $$;
+
+-- ===== อัปเดต 11 (cleanup; การล้างข้อมูลอยู่ในไฟล์ update-11-reset-cleanup.sql) =====
+drop table if exists public.nfc_saves;
+drop table if exists public.nfc_scores;
+alter table public.nfc_shops drop column if exists allow_self_topup;
+alter table public.nfc_shops drop column if exists start_balance;
+drop function if exists public.nfc_topup(text, int, text);
