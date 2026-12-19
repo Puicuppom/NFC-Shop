@@ -268,3 +268,7 @@ begin
 end $$;
 
 grant execute on function public.nfc_ensure_wallet, public.nfc_topup, public.nfc_place_order to anon, authenticated;
+
+-- ===== อัปเดต 3 =====
+-- NFC Shop · อัปเดต 3: โลโก้ร้าน (รันซ้ำได้)
+alter table public.nfc_shops add column if not exists logo text;  -- รูปย่อ data URL

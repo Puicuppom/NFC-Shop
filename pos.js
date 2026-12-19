@@ -167,12 +167,14 @@ function render() {
   $('#btn-shops').hidden = !(S.me.role === 'buyer' && S.me.shop);
   if (!inShop()) {
     $('#shop-name').textContent = 'เลือกร้านที่เปิดอยู่';
+    $('#brand-logo').src = 'assets/favicon.png';
     $('#wallet-bal').textContent = fmt(myWallet()?.balance) + ' ฿';
     $('#tabs').innerHTML = '';
     $('#main').innerHTML = vShops();
     return;
   }
   $('#shop-name').textContent = (shopLive(S.shop) ? '🟢 ' : '🔴 ') + (S.shop?.name || '');
+  $('#brand-logo').src = S.shop?.logo || 'assets/favicon.png';
   $('#wallet-bal').textContent = fmt(myWallet()?.balance) + ' ฿';
   const pending = S.orders.filter(o => o.status === 'paid').length;
   const myReady = S.orders.filter(o => o.buyer_id === myWalletId() && o.status === 'ready').length;
@@ -212,7 +214,7 @@ function vShops() {
     <p class="muted">สวัสดี ${esc(S.me.name)} 👋 เลือกร้านที่อยากไปซื้อได้เลย · 👛 ${fmt(myWallet()?.balance)} ฿</p>
     ${shops.length ? `<div class="list">${shops.map(sh => `
       <button class="shopcard" data-shop="${esc(sh.code)}">
-        <div class="thumb"><img src="assets/icon-192.png" alt=""></div>
+        <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
         <div class="body"><b>${esc(sh.name)}</b><small>🧑‍🍳 ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small></div>
         <span class="openpill">🟢 เปิดอยู่</span></button>`).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}`;
@@ -222,7 +224,7 @@ function closedBanner() {
 }
 function vMenu() {
   const n = cartCount(S.cart);
-  return `${closedBanner()}<h2>${esc(S.shop?.name || '')} ยินดีต้อนรับ 👋</h2>${catChips()}
+  return `${closedBanner()}<div class="shophead">${S.shop?.logo ? `<img src="${S.shop.logo}" alt="">` : ''}<h2>${esc(S.shop?.name || '')} ยินดีต้อนรับ 👋</h2></div>${catChips()}
     ${S.products.length ? `<div class="grid">${visibleProducts().map(p => prodCard(p, S.cart)).join('')}</div>`
       : `<div class="empty"><div class="big">🍽️</div>ร้านยังไม่มีเมนู รอคนขายเพิ่มก่อนนะ</div>`}
     ${n ? `<div class="cartbar"><div class="grow">🛒 ${n} ชิ้น<br><b>${fmt(cartTotal(S.cart))} ฿</b></div>
@@ -308,7 +310,7 @@ function vIncoming() {
   const visitors = S.wallets.filter(w => w.role === 'buyer').length;
   return `${live
       ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
-      : `<div class="banner idle"><img src="assets/mascot.png" alt=""><div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
+      : `<div class="banner idle"><img src="${S.shop?.logo || 'assets/mascot.png'}" alt="" class="${S.shop?.logo ? 'logo-round' : ''}"><div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
     <h2>🛎 ออเดอร์ที่ต้องทำ (${paid.length})</h2>
     ${paid.length ? `<div class="list">${paid.map(o => orderCard(o,
@@ -412,7 +414,14 @@ function resizeImage(file) {
 }
 $('#file-pick').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
-  if (!f || !S.editing) return;
+  if (!f) return;
+  if (S.pickFor === 'logo') {
+    S.pickFor = null;
+    try { const logo = await resizeImage(f); await S.store.updateShop({ logo }); sfx.ching(); toast('ใส่โลโก้ร้านแล้ว ✅', 'good'); await refresh(); }
+    catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
+    return;
+  }
+  if (!S.editing) return;
   try { syncForm(); S.editing.image = await resizeImage(f); reopenEditing(); }
   catch { toast('อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
 });
@@ -440,6 +449,10 @@ function vShopInfo() {
       : '<div class="empty">ยังไม่มีลูกค้า กด “เปิดร้าน” แล้วให้เพื่อนเลือก “คนซื้อ” ร้านจะขึ้นในรายการให้เลือก</div>'}
     <h3>⚙️ ตั้งค่าร้าน</h3>
     <div class="ticket">
+      <div class="imgpick" style="margin-bottom:8px"><div class="preview logo-prev">${S.shop.logo ? `<img src="${S.shop.logo}" alt="">` : '<img src="assets/icon-192.png" alt="">'}</div>
+        <div class="grow"><b>โลโก้ร้าน</b><br><small class="muted">ขึ้นในรายการร้านให้คนซื้อเห็น</small><br>
+        <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้ร้าน</button>
+        ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
       <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
       <label class="field"><span>เงินตั้งต้นของลูกค้าใหม่</span><input id="s-start" type="number" min="0" value="${S.shop.start_balance}" /></label>
       <label class="toggle"><input type="checkbox" id="s-self" ${S.shop.allow_self_topup ? 'checked' : ''}/> ให้คนซื้อเติมเงินเองได้</label>
@@ -496,7 +509,9 @@ document.addEventListener('click', async e => {
     case 'pos-clear': S.posCart = {}; return render();
     case 'pos-charge': return posCharge();
     case 'new-prod': return productSheet(null);
-    case 'pick-img': return $('#file-pick').click();
+    case 'pick-img': S.pickFor = 'product'; return $('#file-pick').click();
+    case 'pick-logo': S.pickFor = 'logo'; return $('#file-pick').click();
+    case 'rm-logo': await S.store.updateShop({ logo: null }); toast('กลับไปใช้โลโก้ NFC แล้ว'); return refresh();
     case 'rm-img': syncForm(); S.editing.image = null; return reopenEditing();
     case 'save-prod': return saveProduct();
     case 'del-prod':

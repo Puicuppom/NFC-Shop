@@ -191,3 +191,11 @@ h3 { margin: 16px 0 8px; font-size: 17px; }
 .openpill { background: #d8f3e2; color: var(--green); font-weight: 600; font-size: 13px; padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
 .wait { display: block; animation: bob 1.6s ease-in-out infinite; }
 #btn-shops { background: #fff; color: var(--red-d); }
+
+/* ---------- shop logo ---------- */
+.brand img { border-radius: 50%; object-fit: cover; background: #fff; }
+.shopcard .thumb img { height: 100%; object-fit: cover; }
+.logo-prev { border-radius: 50% !important; width: 90px !important; height: 90px !important; }
+.banner.idle img.logo-round { width: 110px; height: 110px; border-radius: 50%; object-fit: cover; box-shadow: 0 4px 12px rgba(0,0,0,.2); }
+.shophead { display: flex; align-items: center; gap: 10px; }
+.shophead img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
