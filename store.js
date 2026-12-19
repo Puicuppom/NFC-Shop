@@ -132,6 +132,10 @@ class LocalStore {
 /* ====================== SUPABASE STORE ====================== */
 class SupaStore {
   constructor(sb) { this.mode = 'cloud'; this.sb = sb; this.shop = null; }
+  async session() { return (await this.sb.auth.getSession()).data.session; }
+  async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
+  async signOut() { await this.sb.auth.signOut(); }
+  onAuth(cb) { this.sb.auth.onAuthStateChange((ev, session) => cb(ev, session)); }
   setShop(code) { this.shop = code; }
   ok({ data, error }) { if (error) throw new Error(error.message); return data; }
 

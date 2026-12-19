@@ -91,7 +91,7 @@ $('#btn-shops').onclick = () => { S.me.shop = null; saveMe(); S.store.setShop(nu
 let heartbeatT;
 async function enter() {
   $('#mode-line').textContent = 'กำลังเชื่อมต่อ…';
-  if (!S.store) { S.store = await createStore(); S.store.subscribe(() => refresh()); }
+  if (!S.subscribed) { S.subscribed = true; S.store.subscribe(() => refresh()); }
   if (S.me.role === 'seller') {
     S.store.setShop(S.me.shop);
     await S.store.claimShop({ code: S.me.shop, name: `ร้าน NFC ของ${S.me.name}`, ownerName: S.me.name, ownerDevice: deviceId, ownerAvatar: S.me.avatar || null });
@@ -549,6 +549,37 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => { if (e.target.id === 'pos-payer') { S.posPayer = e.target.value; render(); } });
 
-/* ---------------- boot ---------------- */
-$('#v-login').classList.add('on');
-if (S.me.name && S.me.role) enter();
+/* ---------------- auth + boot ---------------- */
+function show(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); }
+$('#auth-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#auth-btn'); btn.disabled = true; $('#auth-msg').textContent = 'กำลังเข้าสู่ระบบ…';
+  try {
+    await S.store.signIn($('#auth-email').value.trim(), $('#auth-pass').value);
+    $('#auth-pass').value = ''; $('#auth-msg').textContent = '';
+    afterAuth();
+  } catch (err) {
+    $('#auth-msg').textContent = 'เข้าสู่ระบบไม่สำเร็จ: ' + (err.message === 'Invalid login credentials' ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' : err.message);
+    shake($('#auth-form'));
+  }
+  btn.disabled = false;
+});
+$('#btn-logout').onclick = async () => {
+  if (!confirm('ออกจากระบบ?')) return;
+  if (S.me.role === 'seller' && shopLive(S.shop)) await S.store.setOpen(false).catch(() => {});
+  await S.store.signOut(); location.reload();
+};
+function afterAuth() {
+  show('v-login');
+  $('#btn-logout').hidden = S.store.mode !== 'cloud';
+  if (S.me.name && S.me.role) enter();
+}
+async function boot() {
+  S.store = await createStore();
+  if (S.store.mode === 'cloud') {
+    S.store.onAuth(ev => { if (ev === 'SIGNED_OUT') { clearInterval(heartbeatT); show('v-auth'); } });
+    if (!(await S.store.session())) return show('v-auth');
+  }
+  afterAuth();
+}
+boot();

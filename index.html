@@ -12,6 +12,20 @@
   <link rel="stylesheet" href="pos.css" />
 </head>
 <body>
+  <!-- ===== AUTH (Supabase email + password, same account as PuiJod) ===== -->
+  <section id="v-auth" class="view">
+    <div class="stripes"></div>
+    <form class="card login auth" id="auth-form" autocomplete="on">
+      <div class="avatar-pick hero"><span class="avatar big"><img src="assets/icon-192.png" alt=""></span></div>
+      <h1 class="logo">NFC</h1>
+      <p class="sub">เข้าสู่ระบบ</p>
+      <label class="field"><span>อีเมล</span><input id="auth-email" type="email" autocomplete="username" required /></label>
+      <label class="field"><span>รหัสผ่าน</span><input id="auth-pass" type="password" autocomplete="current-password" required /></label>
+      <button class="btn block" type="submit" id="auth-btn">🔐 เข้าสู่ระบบ</button>
+      <p class="muted" id="auth-msg" style="font-size:13px;min-height:18px"></p>
+    </form>
+  </section>
+
   <!-- ===== LOGIN / ROLE ===== -->
   <section id="v-login" class="view">
     <div class="stripes"></div>
@@ -28,6 +42,7 @@
       </div>
       <a class="game-link" href="game.html">🎮 มินิเกมเปิดร้าน NFC</a>
       <div class="mode" id="mode-line"></div>
+      <button class="linkbtn" id="btn-logout" hidden>🚪 ออกจากระบบ</button>
     </div>
   </section>
 
