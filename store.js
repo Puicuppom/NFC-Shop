@@ -15,6 +15,9 @@ export const SHOP_STALE_MS = 3 * 60 * 1000;   // a shop without heartbeat for 3 
 export const shopWalletId = shop => `${shop}:shop`;
 export const buyerWalletId = device => `buyer:${device}`;
 const nowIso = () => new Date().toISOString();
+export const DAILY_AMOUNT = 100;
+// ค่าขนม: วันใหม่เริ่ม 08:00 น. เวลาไทย (UTC+7 แล้วถอย 8 ชม.)
+export const bkkToday = () => new Date(Date.now() + (7 - 8) * 3600e3).toISOString().slice(0, 10);
 export const UNPAID = ['ordered', 'served', 'billing'];
 const isLive = s => s.is_open && s.last_seen && Date.now() - new Date(s.last_seen).getTime() < SHOP_STALE_MS;
 
@@ -122,6 +125,15 @@ class LocalStore {
     const o = db.orders.find(x => x.id === id);
     if (o && UNPAID.includes(o.status)) { o.status = 'cancelled'; this.write(db); }
   }
+  async claimDaily(walletId) {
+    const db = this.db();
+    const w = db.wallets.find(x => x.id === walletId && x.role === 'buyer');
+    if (!w || (w.last_daily && w.last_daily >= bkkToday())) return 0;
+    w.balance += DAILY_AMOUNT; w.last_daily = bkkToday();
+    this.txn(db, { shop: w.last_shop || 'global', wallet_id: w.id, amount: DAILY_AMOUNT, kind: 'daily', note: 'ค่าขนมประจำวัน' });
+    this.write(db);
+    return DAILY_AMOUNT;
+  }
   async withdraw({ to, name, amount }) {
     const db = this.db();
     const till = db.wallets.find(x => x.id === shopWalletId(this.shop));
@@ -223,6 +235,7 @@ class SupaStore {
     this.ok(await this.sb.from('nfc_topup_requests').insert({ shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note: note || null }));
   }
   async listTopups() { return this.ok(await this.sb.from('nfc_topup_requests').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(100)); }
+  async claimDaily(walletId) { return this.ok(await this.sb.rpc('nfc_claim_daily', { p_wallet: walletId })) || 0; }
   async withdraw({ to, name, amount }) { this.ok(await this.sb.rpc('nfc_withdraw', { p_shop: this.shop, p_to: to, p_name: name, p_amount: amount })); }
   async decideTopup(id, approve) { this.ok(await this.sb.rpc('nfc_decide_topup', { p_id: id, p_approve: approve })); }
   async listTxns(walletId) { return this.ok(await this.sb.from('nfc_txns').select('*').eq('wallet_id', walletId).order('id', { ascending: false }).limit(100)); }

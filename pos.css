@@ -315,3 +315,5 @@ main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
 .item-off { opacity: .6; }
 .item-off .thumb { filter: grayscale(1); }
 .withdraw { margin-top: 10px; }
+.ticket.daily { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: #fff8e1; }
+.big-ico { font-size: 34px; }

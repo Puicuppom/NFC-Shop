@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID } from './store.js';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday } from './store.js';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -114,6 +114,7 @@ async function enterShop(code, silent) {
   S.me.shop = code || null; saveMe();
   S.store.setShop(S.me.shop);
   await S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' });
+  await claimDaily();
   if (S.me.avatar !== undefined) await S.store.setAvatar(myWalletId(), S.me.avatar || null).catch(() => {});
   S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.cart = {}; S.seenOrders = null; S.seenTopups = null; S.seenTopups = null;
   if (!silent) { $('#main').scrollTop = 0; await refresh(); }
@@ -124,6 +125,13 @@ async function syncAvatar() {
   $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
   await refresh();
 }
+async function claimDaily() {
+  try {
+    const got = await S.store.claimDaily(myWalletId());
+    if (got) { sfx.ching(); setTimeout(() => toast(`🎁 ได้ค่าขนมวันนี้ ${fmt(got)} ฿ แล้ว!`, 'good'), 400); }
+  } catch (e) { console.warn('daily', e); }
+}
+setInterval(() => { if (S.me.role === 'buyer' && S.store && myWallet()?.last_daily && myWallet().last_daily < bkkToday()) claimDaily().then(refresh); }, 60000);
 async function setShopOpen(open) {
   await S.store.setOpen(open);
   if (open) { sfx.bell(); toast('🟢 เปิดร้านแล้ว! รอลูกค้าเลย', 'good'); } else toast('🔒 ปิดร้านแล้ว');
@@ -338,7 +346,7 @@ function walletCard(w, title) {
 }
 function txnList() {
   if (!S.txns.length) return '<div class="empty">ยังไม่มีรายการ</div>';
-  const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸' };
+  const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸', daily: '🎁' };
   return `<div class="list">${S.txns.map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
@@ -366,6 +374,8 @@ function vWallet() {
   return `<h2>👛 NFC Wallet</h2>${walletCard(w, 'ยอดเงินคงเหลือ')}
     <div class="row" style="margin-top:10px"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div class="grow"><b>${esc(S.me.name)}</b><br><small class="muted">รูปนี้คนขายจะเห็นตอนเราสั่งของ</small></div>
       <button class="btn sm blue" data-act="pick-avatar">📷 เปลี่ยนรูป</button></div>
+    <div class="ticket daily"><span class="big-ico">🎁</span><div class="grow"><b>ค่าขนมรายวัน ${fmt(DAILY_AMOUNT)} ฿</b><br>
+      <small class="muted">เข้าทุกวัน 08:00 น. · ${myWallet()?.last_daily >= bkkToday() ? `✅ รอบนี้ได้แล้ว · รอบต่อไป ${new Date().getHours() < 8 ? 'วันนี้' : 'พรุ่งนี้'} 08:00 น.` : 'กำลังเติมให้…'}</small></div></div>
     <h3>🙏 ขอเติมเงิน</h3>
     <p class="muted" style="margin-top:-4px">เลือกจำนวน แล้วรอคนขายอนุมัติ</p>
     <div class="topups">${[50, 100, 200, 500].map(a => `<button class="btn blue" data-askup="${a}">${a} ฿</button>`).join('')}</div>
