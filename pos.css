@@ -291,3 +291,12 @@ main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
   .pos .ticket .total b { font-size: 22px; }
   .pos .ticket .field { margin: 4px 0; }
 }
+.order.ordered { border-left-color: var(--gold); }
+.order.served { border-left-color: var(--blue); background: #eef3fd; }
+.order.billing { border-left-color: var(--green); background: #f0fbf4; }
+.order.paid { border-left-color: #ccc; opacity: .8; }
+.status.ordered { background: #fff3cd; color: #8a6200; }
+.status.served { background: #dde7fb; color: var(--blue); }
+.status.billing { background: #d8f3e2; color: var(--green); }
+.status.paid { background: #eee; color: #666; }
+.banner.idle-bill { background: #fff; box-shadow: 0 3px 0 var(--sand); }

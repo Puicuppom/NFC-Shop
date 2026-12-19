@@ -15,6 +15,7 @@ export const SHOP_STALE_MS = 3 * 60 * 1000;   // a shop without heartbeat for 3 
 export const shopWalletId = shop => `${shop}:shop`;
 export const buyerWalletId = device => `buyer:${device}`;
 const nowIso = () => new Date().toISOString();
+export const UNPAID = ['ordered', 'served', 'billing'];
 const isLive = s => s.is_open && s.last_seen && Date.now() - new Date(s.last_seen).getTime() < SHOP_STALE_MS;
 
 /* ====================== LOCAL STORE ====================== */
@@ -87,38 +88,40 @@ class LocalStore {
     this.txn(db, { shop: this.shop || 'global', wallet_id: walletId, amount, kind: amount >= 0 ? 'topup' : 'adjust', note });
     this.write(db);
   }
-  async placeOrder({ buyerId, buyerName, items, total, status = 'paid' }) {
+  async placeOrder({ buyerId, buyerName, items, total }) {
     const db = this.db();
     const shop = db.shops[this.shop];
-    if (status === 'paid' && !isLive(shop)) throw new Error('SHOP_CLOSED');
-    const till = db.wallets.find(x => x.id === shopWalletId(this.shop));
+    if (!isLive(shop)) throw new Error('SHOP_CLOSED');
+    const w = db.wallets.find(x => x.id === buyerId);
+    if (!w) throw new Error('NO_WALLET');
+    const unpaid = db.orders.filter(o => o.buyer_id === buyerId && UNPAID.includes(o.status)).reduce((s, o) => s + o.total, 0);
+    if (w.balance < unpaid + total) throw new Error('NOT_ENOUGH');
     const oid = this.id(db);
-    if (buyerId) {
-      const w = db.wallets.find(x => x.id === buyerId);
-      if (!w) throw new Error('NO_WALLET');
-      if (w.balance < total) throw new Error('NOT_ENOUGH');
-      w.balance -= total;
-      this.txn(db, { shop: this.shop, wallet_id: buyerId, amount: -total, kind: 'pay', note: `${shop.name} #${oid}`, order_id: oid });
-    }
-    till.balance += total;
-    this.txn(db, { shop: this.shop, wallet_id: till.id, amount: total, kind: 'sale', note: `ขาย #${oid} · ${buyerName}`, order_id: oid });
-    db.orders.push({ id: oid, shop: this.shop, buyer_id: buyerId, buyer_name: buyerName, items, total, status, created_at: nowIso() });
+    db.orders.push({ id: oid, shop: this.shop, buyer_id: buyerId, buyer_name: buyerName, items, total, status: 'ordered', created_at: nowIso() });
     this.write(db);
     return oid;
+  }
+  async confirmPayment(id) {
+    const db = this.db();
+    const o = db.orders.find(x => x.id === id);
+    if (!o || !UNPAID.includes(o.status)) return;
+    const w = db.wallets.find(x => x.id === o.buyer_id);
+    if (!w) throw new Error('NO_WALLET');
+    if (w.balance < o.total) throw new Error('NOT_ENOUGH');
+    const till = db.wallets.find(x => x.id === shopWalletId(o.shop));
+    w.balance -= o.total; till.balance += o.total;
+    o.status = 'paid'; o.paid_at = nowIso();
+    const shopName = db.shops[o.shop]?.name || 'ร้าน';
+    this.txn(db, { shop: o.shop, wallet_id: w.id, amount: -o.total, kind: 'pay', note: `${shopName} #${id}`, order_id: id });
+    this.txn(db, { shop: o.shop, wallet_id: till.id, amount: o.total, kind: 'sale', note: `รับเงิน #${id} · ${o.buyer_name}`, order_id: id });
+    this.write(db);
   }
   async listOrders() { return this.db().orders.filter(o => o.shop === this.shop).sort((a, b) => b.id - a.id).slice(0, 200); }
   async setOrderStatus(id, status) { const db = this.db(); db.orders.find(o => o.id === id).status = status; this.write(db); }
   async cancelOrder(id) {
     const db = this.db();
     const o = db.orders.find(x => x.id === id);
-    if (!o || o.status === 'cancelled' || o.status === 'done') return;
-    o.status = 'cancelled';
-    const till = db.wallets.find(x => x.id === shopWalletId(o.shop));
-    till.balance = Math.max(0, till.balance - o.total);
-    this.txn(db, { shop: o.shop, wallet_id: till.id, amount: -o.total, kind: 'refund', note: `ยกเลิก #${id}`, order_id: id });
-    const w = o.buyer_id && db.wallets.find(x => x.id === o.buyer_id);
-    if (w) { w.balance += o.total; this.txn(db, { shop: o.shop, wallet_id: w.id, amount: o.total, kind: 'refund', note: `คืนเงิน #${id}`, order_id: id }); }
-    this.write(db);
+    if (o && UNPAID.includes(o.status)) { o.status = 'cancelled'; this.write(db); }
   }
   async listTxns(walletId) { return this.db().txns.filter(t => t.wallet_id === walletId).sort((a, b) => b.id - a.id).slice(0, 100); }
   subscribe(cb) {
@@ -181,11 +184,12 @@ class SupaStore {
   async getWallet(id) { return this.ok(await this.sb.from('nfc_wallets').select('*').eq('id', id).maybeSingle()); }
   async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); }
   async topup(walletId, amount, note = 'เติมเงิน') { this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note })); }
-  async placeOrder({ buyerId, buyerName, items, total, status = 'paid' }) {
+  async placeOrder({ buyerId, buyerName, items, total }) {
     return this.ok(await this.sb.rpc('nfc_place_order', {
-      p_shop: this.shop, p_buyer: buyerId || null, p_buyer_name: buyerName, p_items: items, p_total: total, p_status: status,
+      p_shop: this.shop, p_buyer: buyerId, p_buyer_name: buyerName, p_items: items, p_total: total, p_status: 'ordered',
     }));
   }
+  async confirmPayment(id) { this.ok(await this.sb.rpc('nfc_confirm_payment', { p_id: id })); }
   async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(200)); }
   async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
