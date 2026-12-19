@@ -244,12 +244,21 @@ function render() {
   }).join('');
   const views = { menu: vMenu, myorders: vMyOrders, wallet: vWallet, incoming: vIncoming, manage: vManage, shopinfo: vShopInfo };
   const main = $('#main'), y = main.scrollTop;
+  // กำลังพิมพ์อยู่ → ยังไม่วาดหน้าใหม่ (ไม่งั้นข้อความ/คีย์บอร์ดหาย) รอพิมพ์เสร็จค่อยวาด
+  if (isTyping()) { S.deferRender = true; return; }
+  S.deferRender = false;
   main.innerHTML = views[S.tab]();
+  for (const [id, val] of Object.entries(S.dirty)) { const el = main.querySelector('#' + id); if (el) el.value = val; }
   main.scrollTop = y;
 }
+S.dirty = {};
+const isTyping = () => { const ae = document.activeElement; return !!ae && $('#main').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.type !== 'checkbox'; };
+const clearDirty = (...ids) => ids.forEach(id => delete S.dirty[id]);
+$('#main').addEventListener('input', e => { if (e.target.id && e.target.type !== 'checkbox') S.dirty[e.target.id] = e.target.value; });
+$('#main').addEventListener('focusout', () => setTimeout(() => { if (S.deferRender && !isTyping()) render(); }, 200));
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
-  S.tab = b.dataset.tab; $('#main').scrollTop = 0; render();
+  S.tab = b.dataset.tab; S.dirty = {}; document.activeElement?.blur?.(); $('#main').scrollTop = 0; render();
 });
 $('#wallet-chip').onclick = () => { if (!inShop()) return; S.tab = S.me.role === 'seller' ? 'shopinfo' : 'wallet'; render(); };
 
@@ -667,7 +676,9 @@ document.addEventListener('click', async e => {
       const title = $('#job-title').value.trim(), reward = Math.round(+$('#job-reward').value || 0);
       if (!title) { shake($('#job-title')); return toast('ใส่ชื่องานก่อนนะ'); }
       if (reward <= 0) { shake($('#job-reward')); return toast('ใส่ค่าจ้างก่อนนะ'); }
-      await S.store.upsertJob({ emoji: '💪', title, reward }); toast('เพิ่มงานแล้ว'); return refresh();
+      await S.store.upsertJob({ emoji: '💪', title, reward }); clearDirty('job-title', 'job-reward');
+      $('#job-title').value = ''; $('#job-reward').value = ''; document.activeElement?.blur?.();
+      toast('เพิ่มงานแล้ว'); return refresh();
     }
     case 'withdraw': return withdrawSheet();
     case 'do-withdraw': {
@@ -676,7 +687,7 @@ document.addEventListener('click', async e => {
       try { await S.store.withdraw({ to: buyerWalletId(deviceId), name: S.me.name, amount: amt }); closeSheet(); sfx.ching(); toast(`💸 ถอน ${fmt(amt)} ฿ เข้า Wallet ส่วนตัวแล้ว`, 'good'); await refresh(); }
       catch (err) { toast(errMsg(err), 'bad'); } return;
     }
-    case 'go-manage': S.tab = 'manage'; $('#main').scrollTop = 0; return render();
+    case 'go-manage': S.dirty = {}; S.tab = 'manage'; $('#main').scrollTop = 0; return render();
     case 'clear-cart': S.cart = {}; return render();
     case 'pay': return payCart();
     case 'new-prod': return productSheet(null);
@@ -691,6 +702,7 @@ document.addEventListener('click', async e => {
       await S.store.deleteProduct(S.editing.id); closeSheet(); toast('ลบเมนูแล้ว'); return refresh();
     case 'save-shop':
       await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name });
+      clearDirty('s-name'); document.activeElement?.blur?.();
       toast('บันทึกแล้ว ✅', 'good'); return refresh();
   }
 });
