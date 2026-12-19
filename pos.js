@@ -578,7 +578,10 @@ async function boot() {
   S.store = await createStore();
   if (S.store.mode === 'cloud') {
     S.store.onAuth(ev => { if (ev === 'SIGNED_OUT') { clearInterval(heartbeatT); show('v-auth'); } });
-    if (!(await S.store.session())) return show('v-auth');
+    if (!(await S.store.session())) {
+      if (S.me.avatar) { $('#auth-av').hidden = false; $('#auth-av img').src = S.me.avatar; }
+      return show('v-auth');
+    }
   }
   afterAuth();
 }

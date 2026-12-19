@@ -217,3 +217,5 @@ h3 { margin: 16px 0 8px; font-size: 17px; }
 .avatar-pick.hero small { background: #fff; padding: 0 8px; border-radius: 10px; }
 .linkbtn { border: 0; background: none; color: var(--muted); text-decoration: underline; margin-top: 8px; font-size: 13px; }
 .auth .btn.block { margin-top: 8px; }
+.auth { padding-top: 26px; }
+.auth .avatar-pick.hero:not([hidden]) { margin-top: -90px; }
