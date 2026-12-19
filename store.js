@@ -28,7 +28,7 @@ class LocalStore {
     this.bc = 'BroadcastChannel' in window ? new BroadcastChannel('nfc_db') : null;
   }
   setShop(code) { this.shop = code; }
-  db() { const d = JSON.parse(localStorage.getItem(this.key) || 'null') || { shops: {}, products: [], wallets: [], orders: [], txns: [], seq: 1 }; d.topups ||= []; return d; }
+  db() { const d = JSON.parse(localStorage.getItem(this.key) || 'null') || { shops: {}, products: [], wallets: [], orders: [], txns: [], seq: 1 }; d.topups ||= []; d.jobs ||= []; return d; }
   write(db, quiet) { localStorage.setItem(this.key, JSON.stringify(db)); if (!quiet) { this.bc?.postMessage('changed'); this._cb?.(); } }
   id(db) { return db.seq++; }
   txn(db, t) { db.txns.push({ id: this.id(db), created_at: nowIso(), ...t }); }
@@ -145,9 +145,20 @@ class LocalStore {
     this.txn(db, { shop: this.shop, wallet_id: to, amount, kind: 'withdraw', note: 'ถอนเงินจากร้าน' });
     this.write(db);
   }
-  async requestTopup({ walletId, buyerName, amount, note }) {
+  async listJobs() { return this.db().jobs.filter(j => j.shop === this.shop && j.active !== false).sort((a, b) => a.id - b.id); }
+  async upsertJob(j) {
     const db = this.db();
-    db.topups.push({ id: this.id(db), shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note, status: 'pending', created_at: nowIso() });
+    if (j.id) Object.assign(db.jobs.find(x => x.id === j.id), j);
+    else db.jobs.push({ active: true, emoji: '💪', ...j, id: this.id(db), shop: this.shop, created_at: nowIso() });
+    this.write(db);
+  }
+  async deleteJob(id) { const db = this.db(); db.jobs = db.jobs.filter(j => j.id !== id); this.write(db); }
+  async submitJob({ jobId, walletId, buyerName }) {
+    const db = this.db();
+    const j = db.jobs.find(x => x.id === jobId);
+    if (!j) throw new Error('NO_JOB');
+    if (db.topups.some(t => t.job_id === jobId && t.wallet_id === walletId && t.status === 'pending')) throw new Error('ALREADY_SENT');
+    db.topups.push({ id: this.id(db), shop: j.shop, wallet_id: walletId, buyer_name: buyerName, amount: j.reward, note: `${j.emoji || '💪'} ${j.title}`, job_id: j.id, status: 'pending', created_at: nowIso() });
     this.write(db);
   }
   async listTopups() { return this.db().topups.filter(t => t.shop === this.shop).sort((a, b) => b.id - a.id).slice(0, 100); }
@@ -158,7 +169,7 @@ class LocalStore {
     r.status = approve ? 'approved' : 'rejected'; r.decided_at = nowIso();
     if (approve) {
       const w = db.wallets.find(x => x.id === r.wallet_id);
-      if (w) { w.balance += r.amount; this.txn(db, { shop: r.shop, wallet_id: w.id, amount: r.amount, kind: 'topup', note: 'เติมเงิน (คนขายอนุมัติ)' }); }
+      if (w) { w.balance += r.amount; this.txn(db, { shop: r.shop, wallet_id: w.id, amount: r.amount, kind: 'job', note: 'ค่าจ้าง: ' + (r.note || 'ทำงาน') }); }
     }
     this.write(db);
   }
@@ -231,9 +242,13 @@ class SupaStore {
   async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(200)); }
   async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
-  async requestTopup({ walletId, buyerName, amount, note }) {
-    this.ok(await this.sb.from('nfc_topup_requests').insert({ shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note: note || null }));
+  async listJobs() { return this.ok(await this.sb.from('nfc_jobs').select('*').eq('shop', this.shop).eq('active', true).order('id')); }
+  async upsertJob(j) {
+    if (j.id) this.ok(await this.sb.from('nfc_jobs').update(j).eq('id', j.id));
+    else this.ok(await this.sb.from('nfc_jobs').insert({ ...j, shop: this.shop }));
   }
+  async deleteJob(id) { this.ok(await this.sb.from('nfc_jobs').delete().eq('id', id)); }
+  async submitJob({ jobId, walletId, buyerName }) { return this.ok(await this.sb.rpc('nfc_submit_job', { p_job: jobId, p_wallet: walletId, p_name: buyerName })); }
   async listTopups() { return this.ok(await this.sb.from('nfc_topup_requests').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(100)); }
   async claimDaily(walletId) { return this.ok(await this.sb.rpc('nfc_claim_daily', { p_wallet: walletId })) || 0; }
   async withdraw({ to, name, amount }) { this.ok(await this.sb.rpc('nfc_withdraw', { p_shop: this.shop, p_to: to, p_name: name, p_amount: amount })); }
@@ -243,7 +258,7 @@ class SupaStore {
     let t;
     const fire = () => { clearTimeout(t); t = setTimeout(cb, 150); };
     const ch = this.sb.channel('nfc-all');
-    ['nfc_orders', 'nfc_wallets', 'nfc_products', 'nfc_shops', 'nfc_topup_requests'].forEach(table =>
+    ['nfc_orders', 'nfc_wallets', 'nfc_products', 'nfc_shops', 'nfc_topup_requests', 'nfc_jobs'].forEach(table =>
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, fire));
     ch.subscribe();
     setInterval(() => !document.hidden && cb(), 10000); // safety net if realtime is off

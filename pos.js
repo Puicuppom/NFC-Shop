@@ -154,10 +154,10 @@ async function refresh() {
       const [openShops, myW, txns] = await Promise.all([S.store.listOpenShops(), S.store.getWallet(myWalletId()), S.store.listTxns(myWalletId())]);
       Object.assign(S, { openShops, myW, txns, shop: null, products: [], orders: [], wallets: [] });
     } else {
-      const [shop, products, wallets, orders, txns, myW, topups] = await Promise.all([
-        S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(),
+      const [shop, products, wallets, orders, txns, myW, topups, jobs] = await Promise.all([
+        S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(), S.store.listJobs(),
       ]);
-      Object.assign(S, { shop, products, wallets, orders, txns, myW, topups });
+      Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs });
       if (S.me.role === 'seller') S.personalW = await S.store.getWallet(buyerWalletId(deviceId));
       notifyChanges();
     }
@@ -188,12 +188,12 @@ function notifyChanges() {
   if (S.seenTopups) {
     if (S.me.role === 'seller') {
       const fresh = pendingTopups().filter(t => !S.seenTopups[t.id]);
-      if (fresh.length) { sfx.bell(); toast(`💰 ${fresh[0].buyer_name} ขอเติมเงิน ${fmt(fresh[0].amount)} ฿`, 'good'); }
+      if (fresh.length) { sfx.bell(); toast(`💪 ${fresh[0].buyer_name} ทำงานเสร็จ: ${fresh[0].note || ''}`, 'good'); }
     } else {
       const done = myTopups().filter(t => t.status !== 'pending' && S.seenTopups[t.id] === 'pending');
       if (done.length) {
-        if (done[0].status === 'approved') { sfx.ching(); toast(`🎉 ได้เงินเพิ่ม ${fmt(done[0].amount)} ฿ แล้ว!`, 'good'); }
-        else toast('คนขายไม่อนุมัติคำขอเติมเงิน 😢', 'bad');
+        if (done[0].status === 'approved') { sfx.ching(); toast(`🎉 ได้ค่าจ้าง ${fmt(done[0].amount)} ฿ แล้ว! เก่งมาก`, 'good'); }
+        else toast('คนขายบอกว่างานยังไม่เสร็จ ลองทำอีกทีนะ 💪', 'bad');
       }
     }
   }
@@ -293,7 +293,7 @@ function cartContent(inline) {
       ${unpaid ? `<div class="row"><span class="grow">ยอดที่ยังไม่ได้จ่าย</span><span>−${fmt(unpaid)} ฿</span></div>` : ''}
       <div class="row"><span class="grow">คงเหลือหลังจ่าย</span><b class="${after < 0 ? 'amt-minus' : 'amt-plus'}">${fmt(after)} ฿</b></div>
     </div>
-    ${after < 0 ? `<p class="amt-minus">เงินไม่พอ ไปกด “ขอเติมเงิน” ที่แท็บ Wallet ก่อนนะ</p>` : ''}
+    ${after < 0 ? `<p class="amt-minus">เงินไม่พอ ไป “ทำงานแลกเงิน” ที่แท็บ Wallet ก่อนนะ 💪</p>` : ''}
     <div class="row" style="margin-top:12px">
       ${inline ? '<button class="btn ghost" data-act="clear-cart">ล้าง</button>' : '<button class="btn ghost" data-act="close">เลือกต่อ</button>'}
       <button class="btn green grow" data-act="pay" ${after < 0 || !lines.length || !shopLive(S.shop) ? 'disabled' : ''}>🛎 สั่งเลย</button>
@@ -346,28 +346,29 @@ function walletCard(w, title) {
 }
 function txnList() {
   if (!S.txns.length) return '<div class="empty">ยังไม่มีรายการ</div>';
-  const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸', daily: '🎁' };
+  const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸', daily: '🎁', job: '💪' };
   return `<div class="list">${S.txns.map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
 }
-const TOPUP_STATUS = { pending: '⏳ รออนุมัติ', approved: '✅ อนุมัติแล้ว', rejected: '✖️ ไม่อนุมัติ' };
+const TOPUP_STATUS = { pending: '⏳ รอตรวจงาน', approved: '✅ ได้ค่าจ้างแล้ว', rejected: '↩️ ยังไม่ผ่าน' };
+const JOB_IDEAS = [['🧸', 'เก็บของเล่นเข้าที่', 20], ['🌱', 'รดน้ำต้นไม้', 20], ['🍽️', 'ช่วยล้างจาน', 30], ['👕', 'พับผ้า', 30], ['🛏️', 'จัดที่นอน', 20], ['📚', 'อ่านหนังสือ 15 นาที', 30]];
 const myTopups = () => (S.topups || []).filter(t => t.wallet_id === myWalletId());
 const pendingTopups = () => (S.topups || []).filter(t => t.status === 'pending');
 function topupRow(t, seller) {
-  const av = seller ? `<span class="avatar md">${avatarHtml(buyerAvatar(t.wallet_id), '🧒')}</span>` : `<div class="thumb">💰</div>`;
+  const av = seller ? `<span class="avatar md">${avatarHtml(buyerAvatar(t.wallet_id), '🧒')}</span>` : `<div class="thumb">💪</div>`;
   return `<div class="item topreq ${t.status}">${av}
-    <div class="body"><b>${seller ? esc(t.buyer_name) + ' ขอเติม ' : 'ขอเติม '}${fmt(t.amount)} ฿</b><small>${t.note ? esc(t.note) + ' · ' : ''}${dateStr(t.created_at)}</small></div>
+    <div class="body"><b>${seller ? esc(t.buyer_name) + ' · ' : ''}${esc(t.note || 'ทำงาน')}</b><small>ค่าจ้าง ${fmt(t.amount)} ฿ · ${dateStr(t.created_at)}</small></div>
     ${seller && t.status === 'pending'
-      ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-deny="${t.id}">ไม่ให้</button><button class="btn sm green" data-approve="${t.id}">✅ อนุมัติ</button></div>`
+      ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-deny="${t.id}">ยังไม่เสร็จ</button><button class="btn sm green" data-approve="${t.id}">✅ จ่าย ${fmt(t.amount)} ฿</button></div>`
       : `<span class="status ${t.status}">${TOPUP_STATUS[t.status]}</span>`}</div>`;
 }
-function askTopupSheet(amount) {
-  openSheet(`<h2>🙏 ขอเติมเงิน ${fmt(amount)} ฿</h2>
-    <p class="muted">คำขอจะส่งไปให้คนขายร้าน “${esc(S.shop.name)}” กดอนุมัติ</p>
-    <label class="field"><span>บอกเหตุผลสักนิด (ไม่ใส่ก็ได้)</span><input id="tu-note" maxlength="60" placeholder="เช่น อยากซื้อบักเก็ต 🪣" /></label>
-    <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="close">ยกเลิก</button>
-      <button class="btn blue grow" data-sendup="${amount}">📨 ส่งคำขอ</button></div>`);
+function jobSheet(j) {
+  const pending = myTopups().some(t => t.job_id === j.id && t.status === 'pending');
+  openSheet(`<div class="jobhero"><span>${esc(j.emoji || '💪')}</span><h2>${esc(j.title)}</h2><div class="reward">ค่าจ้าง ${fmt(j.reward)} ฿</div></div>
+    <p class="muted" style="text-align:center">ทำงานนี้ให้เสร็จก่อน แล้วกดส่งให้คนขายตรวจ<br>ถ้าผ่าน เงินจะเข้า Wallet ทันที</p>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="close">ยังก่อน</button>
+      <button class="btn green grow" data-sendjob="${j.id}" ${pending ? 'disabled' : ''}>${pending ? '⏳ ส่งตรวจแล้ว' : '✅ ทำเสร็จแล้ว ส่งตรวจ'}</button></div>`);
 }
 function vWallet() {
   const w = myWallet();
@@ -376,9 +377,11 @@ function vWallet() {
       <button class="btn sm blue" data-act="pick-avatar">📷 เปลี่ยนรูป</button></div>
     <div class="ticket daily"><span class="big-ico">🎁</span><div class="grow"><b>ค่าขนมรายวัน ${fmt(DAILY_AMOUNT)} ฿</b><br>
       <small class="muted">เข้าทุกวัน 08:00 น. · ${myWallet()?.last_daily >= bkkToday() ? `✅ รอบนี้ได้แล้ว · รอบต่อไป ${new Date().getHours() < 8 ? 'วันนี้' : 'พรุ่งนี้'} 08:00 น.` : 'กำลังเติมให้…'}</small></div></div>
-    <h3>🙏 ขอเติมเงิน</h3>
-    <p class="muted" style="margin-top:-4px">เลือกจำนวน แล้วรอคนขายอนุมัติ</p>
-    <div class="topups">${[50, 100, 200, 500].map(a => `<button class="btn blue" data-askup="${a}">${a} ฿</button>`).join('')}</div>
+    <h3>💪 ทำงานแลกเงิน</h3>
+    ${(S.jobs || []).length ? `<div class="jobs">${S.jobs.map(j => {
+        const pending = myTopups().some(t => t.job_id === j.id && t.status === 'pending');
+        return `<button class="job ${pending ? 'sent' : ''}" data-job="${j.id}"><span class="emo">${esc(j.emoji || '💪')}</span><b>${esc(j.title)}</b><span class="reward">${pending ? '⏳ รอตรวจ' : '+' + fmt(j.reward) + ' ฿'}</span></button>`; }).join('')}</div>`
+      : '<p class="muted">ร้านนี้ยังไม่มีงานให้ทำ</p>'}
     ${myTopups().length ? `<div class="list" style="margin-top:10px">${myTopups().slice(0, 5).map(topupRow).join('')}</div>` : ''}
     <h3>ประวัติ</h3>${txnList()}`;
 }
@@ -396,7 +399,7 @@ function vIncoming() {
       : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
     ${!S.products.length ? `<div class="banner closed"><div class="grow"><b>🍽 ร้านยังไม่มีเมนู</b><br><small>เพิ่มเมนูก่อน ลูกค้าถึงจะสั่งได้</small></div><button class="btn sm" data-act="go-manage">+ เพิ่มเมนู</button></div>` : ''}
-    ${pendingTopups().length ? `<h3>💰 คำขอเติมเงิน (${pendingTopups().length})</h3><div class="list orders-grid">${pendingTopups().map(t => topupRow(t, true)).join('')}</div>` : ''}
+    ${pendingTopups().length ? `<h3>💪 งานรอตรวจ (${pendingTopups().length})</h3><div class="list orders-grid">${pendingTopups().map(t => topupRow(t, true)).join('')}</div>` : ''}
     ${billing.length ? `<h3>🧾 ลูกค้าเรียกเก็บเงิน (${billing.length})</h3><div class="list orders-grid">${billing.map(o => orderCard(o,
       `<button class="btn green grow" data-confirm="${o.id}">✅ ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)).join('')}</div>` : ''}
     ${ordered.length ? `<h3>🍳 ต้องทำ (${ordered.length})</h3><div class="list orders-grid">${ordered.map(o => orderCard(o,
@@ -529,6 +532,17 @@ function vShopInfo() {
       <div class="body"><b>${esc(w.name)}</b><small>คงเหลือ ${fmt(w.balance)} ฿</small></div>
 </div>`).join('')}</div>`
       : '<div class="empty">ยังไม่มีลูกค้า กด “เปิดร้าน” แล้วให้เพื่อนเลือก “คนซื้อ” ร้านจะขึ้นในรายการให้เลือก</div>'}
+    <h3>💪 งานให้ลูกค้าทำแลกเงิน</h3>
+    ${(S.jobs || []).length ? `<div class="list">${S.jobs.map(j => `<div class="item"><div class="thumb">${esc(j.emoji || '💪')}</div>
+      <div class="body"><b>${esc(j.title)}</b><small>ค่าจ้าง ${fmt(j.reward)} ฿</small></div>
+      <button class="btn sm ghost" data-deljob="${j.id}">🗑</button></div>`).join('')}</div>` : '<p class="muted">ยังไม่มีงาน เพิ่มงานด้านล่างได้เลย</p>'}
+    <div class="ticket" style="margin-top:8px">
+      <small class="muted">แตะเพื่อเพิ่มงานตัวอย่าง</small>
+      <div class="chips">${JOB_IDEAS.filter(([, t]) => !(S.jobs || []).some(j => j.title === t)).map(([e, t, r]) => `<button class="chip-btn" data-idea="${esc(e)}|${esc(t)}|${r}">${e} ${esc(t)} · ${r}฿</button>`).join('')}</div>
+      <div class="row" style="margin-top:8px"><input id="job-title" class="inp grow" maxlength="40" placeholder="ชื่องาน เช่น ช่วยหิ้วของ" />
+        <input id="job-reward" class="inp" style="width:90px" type="number" min="1" inputmode="numeric" placeholder="฿" />
+        <button class="btn sm green" data-act="add-job">+ เพิ่ม</button></div>
+    </div>
     <h3>⚙️ ตั้งค่าร้าน</h3>
     <div class="ticket">
       <div class="imgpick" style="margin-bottom:8px"><div class="preview logo-prev">${S.shop.logo ? `<img src="${S.shop.logo}" alt="">` : '<img src="assets/icon-192.png" alt="">'}</div>
@@ -536,7 +550,7 @@ function vShopInfo() {
         <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้ร้าน</button>
         ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
       <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
-      <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้เงินตั้งต้น 500 ฿ · เติมเงินได้ด้วยการขอ แล้วคนขายอนุมัติ</p>
+      <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00 น.) · หาเงินเพิ่มได้ด้วยการทำงานแลกเงิน</p>
       <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
       <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
     </div>
@@ -564,15 +578,17 @@ document.addEventListener('click', async e => {
     return;
   }
   if (d.wdset) { $('#wd-amt').value = d.wdset; return; }
-  if (d.askup) return askTopupSheet(+d.askup);
-  if (d.sendup) {
+  if (d.job) return jobSheet(S.jobs.find(j => j.id === +d.job));
+  if (d.sendjob) {
     try {
-      await S.store.requestTopup({ walletId: myWalletId(), buyerName: S.me.name, amount: +d.sendup, note: $('#tu-note').value.trim() });
-      closeSheet(); sfx.tap(); toast('📨 ส่งคำขอแล้ว รอคนขายอนุมัตินะ', 'good'); await refresh();
-    } catch (err) { toast(errMsg(err), 'bad'); } return;
+      await S.store.submitJob({ jobId: +d.sendjob, walletId: myWalletId(), buyerName: S.me.name });
+      closeSheet(); sfx.tap(); toast('📨 ส่งงานแล้ว รอคนขายตรวจนะ', 'good'); await refresh();
+    } catch (err) { toast(String(err.message).includes('ALREADY_SENT') ? 'ส่งงานนี้ไปแล้ว รอตรวจอยู่' : errMsg(err), 'bad'); } return;
   }
+  if (d.idea) { const [emoji, title, reward] = d.idea.split('|'); await S.store.upsertJob({ emoji, title, reward: +reward }); toast('เพิ่มงานแล้ว'); return refresh(); }
+  if (d.deljob) { if (!confirm('ลบงานนี้?')) return; await S.store.deleteJob(+d.deljob); return refresh(); }
   if (d.approve || d.deny) {
-    try { await S.store.decideTopup(+(d.approve || d.deny), !!d.approve); if (d.approve) { sfx.ching(); toast('✅ อนุมัติแล้ว เงินเข้า Wallet ลูกค้า', 'good'); } else toast('ไม่อนุมัติคำขอนี้'); await refresh(); }
+    try { await S.store.decideTopup(+(d.approve || d.deny), !!d.approve); if (d.approve) { sfx.ching(); toast('✅ จ่ายค่าจ้างแล้ว เงินเข้า Wallet ลูกค้า', 'good'); } else toast('ส่งกลับให้ทำใหม่แล้ว'); await refresh(); }
     catch (err) { toast(errMsg(err), 'bad'); } return;
   }
   if (d.serve) { await S.store.setOrderStatus(+d.serve, 'served'); sfx.bell(); return refresh(); }
@@ -596,6 +612,12 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'add-job': {
+      const title = $('#job-title').value.trim(), reward = Math.round(+$('#job-reward').value || 0);
+      if (!title) { shake($('#job-title')); return toast('ใส่ชื่องานก่อนนะ'); }
+      if (reward <= 0) { shake($('#job-reward')); return toast('ใส่ค่าจ้างก่อนนะ'); }
+      await S.store.upsertJob({ emoji: '💪', title, reward }); toast('เพิ่มงานแล้ว'); return refresh();
+    }
     case 'withdraw': return withdrawSheet();
     case 'do-withdraw': {
       const amt = Math.round(+$('#wd-amt').value || 0), till = myWallet()?.balance || 0;

@@ -317,3 +317,22 @@ main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
 .withdraw { margin-top: 10px; }
 .ticket.daily { display: flex; align-items: center; gap: 10px; margin-top: 12px; background: #fff8e1; }
 .big-ico { font-size: 34px; }
+
+/* ---------- jobs ---------- */
+.jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.job { border: 0; background: #fff; border-radius: 16px; padding: 12px 8px; box-shadow: 0 4px 0 var(--sand); display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.job:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--sand); }
+.job .emo { font-size: 40px; }
+.job b { font-size: 15px; line-height: 1.2; }
+.job .reward { background: #d8f3e2; color: var(--green); font-weight: 800; border-radius: 12px; padding: 2px 10px; }
+.job.sent { opacity: .7; }
+.job.sent .reward { background: #fff3cd; color: #8a6200; }
+.jobhero { text-align: center; }
+.jobhero span { font-size: 72px; display: block; }
+.jobhero h2 { margin: 4px 0; }
+.jobhero .reward { display: inline-block; background: #d8f3e2; color: var(--green); font-weight: 800; font-size: 20px; border-radius: 14px; padding: 4px 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip-btn { border: 2px solid var(--sand); background: #fff; border-radius: 16px; padding: 5px 10px; font-size: 13px; }
+.inp { padding: 9px 11px; border-radius: 12px; border: 2px solid var(--sand); font-size: 16px; min-width: 0; }
+.topreq { flex-wrap: wrap; }
+.topreq > .row { width: 100%; justify-content: flex-end; }
