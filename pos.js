@@ -150,6 +150,7 @@ async function refresh() {
         S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(),
       ]);
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups });
+      if (S.me.role === 'seller') S.personalW = await S.store.getWallet(buyerWalletId(deviceId));
       notifyChanges();
     }
     render();
@@ -337,7 +338,7 @@ function walletCard(w, title) {
 }
 function txnList() {
   if (!S.txns.length) return '<div class="empty">ยังไม่มีรายการ</div>';
-  const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️' };
+  const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸' };
   return `<div class="list">${S.txns.map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
@@ -484,14 +485,30 @@ $('#file-pick').addEventListener('change', async e => {
 // re-render keeps typed values
 function reopenEditing() { const keep = S.editing; productSheet(keep.id ? product(keep.id) : null, keep); }
 
+function withdrawSheet() {
+  const till = myWallet()?.balance || 0;
+  openSheet(`<h2>💸 ถอนเงินร้าน</h2>
+    <p class="muted">ในลิ้นชักร้านมี <b>${fmt(till)} ฿</b> · ถอนเข้า Wallet ส่วนตัวของ ${esc(S.me.name)}</p>
+    <div class="topups">${[50, 100, 200].filter(a => a <= till).map(a => `<button class="btn ghost" data-wdset="${a}">${a}</button>`).join('')}
+      <button class="btn ghost" data-wdset="${till}">ทั้งหมด</button></div>
+    <label class="field"><span>จำนวนที่ถอน (บาท)</span><input id="wd-amt" type="number" min="1" max="${till}" inputmode="numeric" value="${till}" /></label>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="close">ยกเลิก</button>
+      <button class="btn blue grow" data-act="do-withdraw">💸 ถอนเงิน</button></div>`);
+}
 function vShopInfo() {
   const till = myWallet();
   const todays = S.orders.filter(o => PAID.includes(o.status) && isToday(o.paid_at || o.created_at));
-  const buyers = S.wallets.filter(w => w.role === 'buyer');
+  const buyers = S.wallets.filter(w => w.role === 'buyer' && w.id !== buyerWalletId(deviceId));
   const best = {};
   todays.forEach(o => o.items.forEach(i => (best[i.name] = (best[i.name] || 0) + i.qty)));
   const top = Object.entries(best).sort((a, b) => b[1] - a[1])[0];
   return `<h2>💰 ร้าน & ลูกค้า</h2>${walletCard(till, 'เงินในลิ้นชักร้าน')}
+    <div class="ticket withdraw">
+      <div class="row"><span class="avatar md">${avatarHtml(S.me.avatar, '🧑‍🍳')}</span>
+        <div class="grow"><b>Wallet ส่วนตัวของ ${esc(S.me.name)}</b><br><small class="muted">ใช้ตอนไปเป็นคนซื้อร้านอื่น</small></div>
+        <b class="amt-plus" style="font-size:20px">${fmt(S.personalW?.balance)} ฿</b></div>
+      <button class="btn blue block" style="margin-top:10px" data-act="withdraw" ${till?.balance > 0 ? '' : 'disabled'}>💸 ถอนเงินร้านเข้า Wallet ส่วนตัว</button>
+    </div>
     <div class="stats" style="margin-top:10px">
       <div class="stat"><small>ยอดขายวันนี้</small><b>${fmt(todays.reduce((s, o) => s + o.total, 0))} ฿</b></div>
       <div class="stat"><small>ออเดอร์วันนี้</small><b>${todays.length}</b></div>
@@ -536,6 +553,7 @@ document.addEventListener('click', async e => {
     if ($('#overlay').classList.contains('on')) return Object.keys(S.cart).length ? cartSheet() : closeSheet();
     return;
   }
+  if (d.wdset) { $('#wd-amt').value = d.wdset; return; }
   if (d.askup) return askTopupSheet(+d.askup);
   if (d.sendup) {
     try {
@@ -568,6 +586,13 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'withdraw': return withdrawSheet();
+    case 'do-withdraw': {
+      const amt = Math.round(+$('#wd-amt').value || 0), till = myWallet()?.balance || 0;
+      if (amt <= 0 || amt > till) { shake($('#wd-amt')); return toast(amt > till ? 'เงินในลิ้นชักร้านไม่พอ' : 'ใส่จำนวนเงินก่อนนะ'); }
+      try { await S.store.withdraw({ to: buyerWalletId(deviceId), name: S.me.name, amount: amt }); closeSheet(); sfx.ching(); toast(`💸 ถอน ${fmt(amt)} ฿ เข้า Wallet ส่วนตัวแล้ว`, 'good'); await refresh(); }
+      catch (err) { toast(errMsg(err), 'bad'); } return;
+    }
     case 'go-manage': S.tab = 'manage'; $('#main').scrollTop = 0; return render();
     case 'clear-cart': S.cart = {}; return render();
     case 'pay': return payCart();

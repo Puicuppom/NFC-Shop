@@ -314,3 +314,4 @@ main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
 .switch.on .lbl { right: auto; left: 10px; }
 .item-off { opacity: .6; }
 .item-off .thumb { filter: grayscale(1); }
+.withdraw { margin-top: 10px; }

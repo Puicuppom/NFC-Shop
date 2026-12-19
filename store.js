@@ -122,6 +122,17 @@ class LocalStore {
     const o = db.orders.find(x => x.id === id);
     if (o && UNPAID.includes(o.status)) { o.status = 'cancelled'; this.write(db); }
   }
+  async withdraw({ to, name, amount }) {
+    const db = this.db();
+    const till = db.wallets.find(x => x.id === shopWalletId(this.shop));
+    if (!till || till.balance < amount || amount <= 0) throw new Error('NOT_ENOUGH');
+    let w = db.wallets.find(x => x.id === to);
+    if (!w) { w = { id: to, shop: null, name, role: 'buyer', balance: 0, last_shop: this.shop }; db.wallets.push(w); }
+    till.balance -= amount; w.balance += amount;
+    this.txn(db, { shop: this.shop, wallet_id: till.id, amount: -amount, kind: 'withdraw', note: 'ถอนเข้า Wallet ส่วนตัว' });
+    this.txn(db, { shop: this.shop, wallet_id: to, amount, kind: 'withdraw', note: 'ถอนเงินจากร้าน' });
+    this.write(db);
+  }
   async requestTopup({ walletId, buyerName, amount, note }) {
     const db = this.db();
     db.topups.push({ id: this.id(db), shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note, status: 'pending', created_at: nowIso() });
@@ -212,6 +223,7 @@ class SupaStore {
     this.ok(await this.sb.from('nfc_topup_requests').insert({ shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note: note || null }));
   }
   async listTopups() { return this.ok(await this.sb.from('nfc_topup_requests').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(100)); }
+  async withdraw({ to, name, amount }) { this.ok(await this.sb.rpc('nfc_withdraw', { p_shop: this.shop, p_to: to, p_name: name, p_amount: amount })); }
   async decideTopup(id, approve) { this.ok(await this.sb.rpc('nfc_decide_topup', { p_id: id, p_approve: approve })); }
   async listTxns(walletId) { return this.ok(await this.sb.from('nfc_txns').select('*').eq('wallet_id', walletId).order('id', { ascending: false }).limit(100)); }
   subscribe(cb) {
