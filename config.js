@@ -1,6 +1,5 @@
-// ใส่ค่าจาก Supabase → Project Settings → API (ใช้ Project เดียวกับ PuiJod ได้)
-// anon key เป็นคีย์สาธารณะ ใส่ในฝั่งเว็บได้ (ข้อมูลถูกคุมด้วย RLS ใน supabase/schema.sql)
+// Supabase project เดียวกับ PuiJod (anon key = คีย์สาธารณะ ข้อมูลคุมด้วย RLS)
 window.NFC_CONFIG = {
-  SUPABASE_URL: 'https://YOUR_PROJECT.supabase.co',
-  SUPABASE_ANON_KEY: 'YOUR_ANON_KEY',
+  SUPABASE_URL: 'https://fmbympgecspgqtnazrbm.supabase.co',
+  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZtYnltcGdlY3NwZ3F0bmF6cmJtIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTA3NDkwOTksImV4cCI6MjA2NjMyNTA5OX0.rqOrNDNRTF7WnDS6utTTKfFoNZKPiMZV_ttqYzYCaJs',
 };
