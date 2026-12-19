@@ -101,7 +101,7 @@ async function enter() {
   } else {
     await enterShop(S.me.shop, true);
   }
-  S.cart = {}; S.seenOrders = null;
+  S.cart = {}; S.seenOrders = null; S.seenTopups = null;
   $('#role-badge').textContent = S.me.role === 'seller' ? (S.me.avatar ? 'คนขาย' : '🧑‍🍳 คนขาย') : (S.me.avatar ? S.me.name : `🧒 ${S.me.name}`);
   $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
   $('#v-login').classList.remove('on'); $('#v-app').classList.add('on');
@@ -115,7 +115,7 @@ async function enterShop(code, silent) {
   S.store.setShop(S.me.shop);
   await S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' });
   if (S.me.avatar !== undefined) await S.store.setAvatar(myWalletId(), S.me.avatar || null).catch(() => {});
-  S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.cart = {}; S.seenOrders = null;
+  S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.cart = {}; S.seenOrders = null; S.seenTopups = null; S.seenTopups = null;
   if (!silent) { $('#main').scrollTop = 0; await refresh(); }
 }
 async function syncAvatar() {
@@ -146,10 +146,10 @@ async function refresh() {
       const [openShops, myW, txns] = await Promise.all([S.store.listOpenShops(), S.store.getWallet(myWalletId()), S.store.listTxns(myWalletId())]);
       Object.assign(S, { openShops, myW, txns, shop: null, products: [], orders: [], wallets: [] });
     } else {
-      const [shop, products, wallets, orders, txns, myW] = await Promise.all([
-        S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()),
+      const [shop, products, wallets, orders, txns, myW, topups] = await Promise.all([
+        S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(),
       ]);
-      Object.assign(S, { shop, products, wallets, orders, txns, myW });
+      Object.assign(S, { shop, products, wallets, orders, txns, myW, topups });
       notifyChanges();
     }
     render();
@@ -175,6 +175,20 @@ function notifyChanges() {
     }
   }
   S.seenOrders = snap;
+  const tsnap = Object.fromEntries((S.topups || []).map(t => [t.id, t.status]));
+  if (S.seenTopups) {
+    if (S.me.role === 'seller') {
+      const fresh = pendingTopups().filter(t => !S.seenTopups[t.id]);
+      if (fresh.length) { sfx.bell(); toast(`💰 ${fresh[0].buyer_name} ขอเติมเงิน ${fmt(fresh[0].amount)} ฿`, 'good'); }
+    } else {
+      const done = myTopups().filter(t => t.status !== 'pending' && S.seenTopups[t.id] === 'pending');
+      if (done.length) {
+        if (done[0].status === 'approved') { sfx.ching(); toast(`🎉 ได้เงินเพิ่ม ${fmt(done[0].amount)} ฿ แล้ว!`, 'good'); }
+        else toast('คนขายไม่อนุมัติคำขอเติมเงิน 😢', 'bad');
+      }
+    }
+  }
+  S.seenTopups = tsnap;
 }
 
 /* ---------------- render shell ---------------- */
@@ -196,7 +210,7 @@ function render() {
   $('#shop-name').textContent = (shopLive(S.shop) ? '🟢 ' : '🔴 ') + (S.shop?.name || '');
   $('#brand-logo').src = S.shop?.logo || 'assets/favicon.png';
   $('#wallet-bal').textContent = fmt(myWallet()?.balance) + ' ฿';
-  const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
+  const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length + pendingTopups().length;
   const myReady = S.orders.filter(o => o.buyer_id === myWalletId() && o.status === 'served').length;
   $('#tabs').innerHTML = TABS[S.me.role].map(([id, emo, label]) => {
     const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : 0;
@@ -269,7 +283,7 @@ function cartContent(inline) {
       ${unpaid ? `<div class="row"><span class="grow">ยอดที่ยังไม่ได้จ่าย</span><span>−${fmt(unpaid)} ฿</span></div>` : ''}
       <div class="row"><span class="grow">คงเหลือหลังจ่าย</span><b class="${after < 0 ? 'amt-minus' : 'amt-plus'}">${fmt(after)} ฿</b></div>
     </div>
-    ${after < 0 ? `<p class="amt-minus">เงินไม่พอ ${S.shop.allow_self_topup ? 'ไปเติมเงินที่แท็บ Wallet ก่อนนะ' : 'ขอให้คนขายเติมเงินให้นะ'}</p>` : ''}
+    ${after < 0 ? `<p class="amt-minus">เงินไม่พอ ไปกด “ขอเติมเงิน” ที่แท็บ Wallet ก่อนนะ</p>` : ''}
     <div class="row" style="margin-top:12px">
       ${inline ? '<button class="btn ghost" data-act="clear-cart">ล้าง</button>' : '<button class="btn ghost" data-act="close">เลือกต่อ</button>'}
       <button class="btn green grow" data-act="pay" ${after < 0 || !lines.length || !shopLive(S.shop) ? 'disabled' : ''}>🛎 สั่งเลย</button>
@@ -327,14 +341,33 @@ function txnList() {
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
 }
+const TOPUP_STATUS = { pending: '⏳ รออนุมัติ', approved: '✅ อนุมัติแล้ว', rejected: '✖️ ไม่อนุมัติ' };
+const myTopups = () => (S.topups || []).filter(t => t.wallet_id === myWalletId());
+const pendingTopups = () => (S.topups || []).filter(t => t.status === 'pending');
+function topupRow(t, seller) {
+  const av = seller ? `<span class="avatar md">${avatarHtml(buyerAvatar(t.wallet_id), '🧒')}</span>` : `<div class="thumb">💰</div>`;
+  return `<div class="item topreq ${t.status}">${av}
+    <div class="body"><b>${seller ? esc(t.buyer_name) + ' ขอเติม ' : 'ขอเติม '}${fmt(t.amount)} ฿</b><small>${t.note ? esc(t.note) + ' · ' : ''}${dateStr(t.created_at)}</small></div>
+    ${seller && t.status === 'pending'
+      ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-deny="${t.id}">ไม่ให้</button><button class="btn sm green" data-approve="${t.id}">✅ อนุมัติ</button></div>`
+      : `<span class="status ${t.status}">${TOPUP_STATUS[t.status]}</span>`}</div>`;
+}
+function askTopupSheet(amount) {
+  openSheet(`<h2>🙏 ขอเติมเงิน ${fmt(amount)} ฿</h2>
+    <p class="muted">คำขอจะส่งไปให้คนขายร้าน “${esc(S.shop.name)}” กดอนุมัติ</p>
+    <label class="field"><span>บอกเหตุผลสักนิด (ไม่ใส่ก็ได้)</span><input id="tu-note" maxlength="60" placeholder="เช่น อยากซื้อบักเก็ต 🪣" /></label>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="close">ยกเลิก</button>
+      <button class="btn blue grow" data-sendup="${amount}">📨 ส่งคำขอ</button></div>`);
+}
 function vWallet() {
   const w = myWallet();
   return `<h2>👛 NFC Wallet</h2>${walletCard(w, 'ยอดเงินคงเหลือ')}
     <div class="row" style="margin-top:10px"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div class="grow"><b>${esc(S.me.name)}</b><br><small class="muted">รูปนี้คนขายจะเห็นตอนเราสั่งของ</small></div>
       <button class="btn sm blue" data-act="pick-avatar">📷 เปลี่ยนรูป</button></div>
-    ${S.shop.allow_self_topup ? `<h3>เติมเงิน (จำลอง)</h3><div class="topups">${[20, 50, 100, 500].map(a =>
-      `<button class="btn blue" data-topup="${a}">+${a}</button>`).join('')}</div>`
-      : `<p class="muted">💡 ร้านนี้ให้คนขายเป็นคนเติมเงินให้</p>`}
+    <h3>🙏 ขอเติมเงิน</h3>
+    <p class="muted" style="margin-top:-4px">เลือกจำนวน แล้วรอคนขายอนุมัติ</p>
+    <div class="topups">${[50, 100, 200, 500].map(a => `<button class="btn blue" data-askup="${a}">${a} ฿</button>`).join('')}</div>
+    ${myTopups().length ? `<div class="list" style="margin-top:10px">${myTopups().slice(0, 5).map(topupRow).join('')}</div>` : ''}
     <h3>ประวัติ</h3>${txnList()}`;
 }
 
@@ -345,11 +378,12 @@ function vIncoming() {
   const doneToday = S.orders.filter(o => (PAID.includes(o.status) || o.status === 'cancelled') && isToday(o.created_at)).slice(0, 20);
   const live = shopLive(S.shop);
   const visitors = S.wallets.filter(w => w.role === 'buyer').length;
-  const empty = !billing.length && !ordered.length && !served.length;
+  const empty = !billing.length && !ordered.length && !served.length && !pendingTopups().length;
   return `${live
       ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
       : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
+    ${pendingTopups().length ? `<h3>💰 คำขอเติมเงิน (${pendingTopups().length})</h3><div class="list orders-grid">${pendingTopups().map(t => topupRow(t, true)).join('')}</div>` : ''}
     ${billing.length ? `<h3>🧾 ลูกค้าเรียกเก็บเงิน (${billing.length})</h3><div class="list orders-grid">${billing.map(o => orderCard(o,
       `<button class="btn green grow" data-confirm="${o.id}">✅ ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)).join('')}</div>` : ''}
     ${ordered.length ? `<h3>🍳 ต้องทำ (${ordered.length})</h3><div class="list orders-grid">${ordered.map(o => orderCard(o,
@@ -458,8 +492,7 @@ function vShopInfo() {
     <h3>👛 Wallet ลูกค้า (${buyers.length})</h3>
     ${buyers.length ? `<div class="list">${buyers.map(w => `<div class="item"><div class="thumb avatar-thumb">${avatarHtml(w.avatar, '🧒')}</div>
       <div class="body"><b>${esc(w.name)}</b><small>คงเหลือ ${fmt(w.balance)} ฿</small></div>
-      <button class="btn sm blue" data-give="${esc(w.id)}" data-amt="50">+50</button>
-      <button class="btn sm blue" data-give="${esc(w.id)}" data-amt="100">+100</button></div>`).join('')}</div>`
+</div>`).join('')}</div>`
       : '<div class="empty">ยังไม่มีลูกค้า กด “เปิดร้าน” แล้วให้เพื่อนเลือก “คนซื้อ” ร้านจะขึ้นในรายการให้เลือก</div>'}
     <h3>⚙️ ตั้งค่าร้าน</h3>
     <div class="ticket">
@@ -468,8 +501,7 @@ function vShopInfo() {
         <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้ร้าน</button>
         ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
       <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
-      <label class="field"><span>เงินตั้งต้นของลูกค้าใหม่</span><input id="s-start" type="number" min="0" value="${S.shop.start_balance}" /></label>
-      <label class="toggle"><input type="checkbox" id="s-self" ${S.shop.allow_self_topup ? 'checked' : ''}/> ให้คนซื้อเติมเงินเองได้</label>
+      <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้เงินตั้งต้น 500 ฿ · เติมเงินได้ด้วยการขอ แล้วคนขายอนุมัติ</p>
       <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
       <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
     </div>
@@ -496,12 +528,15 @@ document.addEventListener('click', async e => {
     if ($('#overlay').classList.contains('on')) return Object.keys(S.cart).length ? cartSheet() : closeSheet();
     return;
   }
-  if (d.topup) {
-    try { await S.store.topup(myWalletId(), +d.topup, 'เติมเงินจำลอง'); sfx.ching(); toast(`เติมเงิน +${d.topup} ฿ แล้ว`, 'good'); await refresh(); }
-    catch (err) { toast(errMsg(err), 'bad'); } return;
+  if (d.askup) return askTopupSheet(+d.askup);
+  if (d.sendup) {
+    try {
+      await S.store.requestTopup({ walletId: myWalletId(), buyerName: S.me.name, amount: +d.sendup, note: $('#tu-note').value.trim() });
+      closeSheet(); sfx.tap(); toast('📨 ส่งคำขอแล้ว รอคนขายอนุมัตินะ', 'good'); await refresh();
+    } catch (err) { toast(errMsg(err), 'bad'); } return;
   }
-  if (d.give) {
-    try { await S.store.topup(d.give, +d.amt, `ร้านเติมเงินให้ +${d.amt}`); sfx.ching(); toast(`เติม +${d.amt} ฿ ให้ลูกค้าแล้ว`, 'good'); await refresh(); }
+  if (d.approve || d.deny) {
+    try { await S.store.decideTopup(+(d.approve || d.deny), !!d.approve); if (d.approve) { sfx.ching(); toast('✅ อนุมัติแล้ว เงินเข้า Wallet ลูกค้า', 'good'); } else toast('ไม่อนุมัติคำขอนี้'); await refresh(); }
     catch (err) { toast(errMsg(err), 'bad'); } return;
   }
   if (d.serve) { await S.store.setOrderStatus(+d.serve, 'served'); sfx.bell(); return refresh(); }
@@ -538,7 +573,7 @@ document.addEventListener('click', async e => {
       if (!confirm(`ลบเมนู “${S.editing.name}”?`)) return;
       await S.store.deleteProduct(S.editing.id); closeSheet(); toast('ลบเมนูแล้ว'); return refresh();
     case 'save-shop':
-      await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name, start_balance: Math.max(0, Math.round(+$('#s-start').value || 0)), allow_self_topup: $('#s-self').checked });
+      await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name });
       toast('บันทึกแล้ว ✅', 'good'); return refresh();
   }
 });

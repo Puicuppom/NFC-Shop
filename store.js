@@ -25,7 +25,7 @@ class LocalStore {
     this.bc = 'BroadcastChannel' in window ? new BroadcastChannel('nfc_db') : null;
   }
   setShop(code) { this.shop = code; }
-  db() { return JSON.parse(localStorage.getItem(this.key) || 'null') || { shops: {}, products: [], wallets: [], orders: [], txns: [], seq: 1 }; }
+  db() { const d = JSON.parse(localStorage.getItem(this.key) || 'null') || { shops: {}, products: [], wallets: [], orders: [], txns: [], seq: 1 }; d.topups ||= []; return d; }
   write(db, quiet) { localStorage.setItem(this.key, JSON.stringify(db)); if (!quiet) { this.bc?.postMessage('changed'); this._cb?.(); } }
   id(db) { return db.seq++; }
   txn(db, t) { db.txns.push({ id: this.id(db), created_at: nowIso(), ...t }); }
@@ -64,7 +64,7 @@ class LocalStore {
     const db = this.db();
     let w = db.wallets.find(x => x.id === id);
     if (!w) {
-      const start = role === 'buyer' ? (db.shops[this.shop]?.start_balance ?? 500) : 0;
+      const start = role === 'buyer' ? 500 : 0;
       w = { id, shop: role === 'buyer' ? null : this.shop, name, role, balance: start };
       db.wallets.push(w);
       if (start) this.txn(db, { shop: this.shop || 'global', wallet_id: id, amount: start, kind: 'topup', note: 'เงินตั้งต้น' });
@@ -122,6 +122,23 @@ class LocalStore {
     const db = this.db();
     const o = db.orders.find(x => x.id === id);
     if (o && UNPAID.includes(o.status)) { o.status = 'cancelled'; this.write(db); }
+  }
+  async requestTopup({ walletId, buyerName, amount, note }) {
+    const db = this.db();
+    db.topups.push({ id: this.id(db), shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note, status: 'pending', created_at: nowIso() });
+    this.write(db);
+  }
+  async listTopups() { return this.db().topups.filter(t => t.shop === this.shop).sort((a, b) => b.id - a.id).slice(0, 100); }
+  async decideTopup(id, approve) {
+    const db = this.db();
+    const r = db.topups.find(t => t.id === id);
+    if (!r || r.status !== 'pending') return;
+    r.status = approve ? 'approved' : 'rejected'; r.decided_at = nowIso();
+    if (approve) {
+      const w = db.wallets.find(x => x.id === r.wallet_id);
+      if (w) { w.balance += r.amount; this.txn(db, { shop: r.shop, wallet_id: w.id, amount: r.amount, kind: 'topup', note: 'เติมเงิน (คนขายอนุมัติ)' }); }
+    }
+    this.write(db);
   }
   async listTxns(walletId) { return this.db().txns.filter(t => t.wallet_id === walletId).sort((a, b) => b.id - a.id).slice(0, 100); }
   subscribe(cb) {
@@ -193,12 +210,17 @@ class SupaStore {
   async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(200)); }
   async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
+  async requestTopup({ walletId, buyerName, amount, note }) {
+    this.ok(await this.sb.from('nfc_topup_requests').insert({ shop: this.shop, wallet_id: walletId, buyer_name: buyerName, amount, note: note || null }));
+  }
+  async listTopups() { return this.ok(await this.sb.from('nfc_topup_requests').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(100)); }
+  async decideTopup(id, approve) { this.ok(await this.sb.rpc('nfc_decide_topup', { p_id: id, p_approve: approve })); }
   async listTxns(walletId) { return this.ok(await this.sb.from('nfc_txns').select('*').eq('wallet_id', walletId).order('id', { ascending: false }).limit(100)); }
   subscribe(cb) {
     let t;
     const fire = () => { clearTimeout(t); t = setTimeout(cb, 150); };
     const ch = this.sb.channel('nfc-all');
-    ['nfc_orders', 'nfc_wallets', 'nfc_products', 'nfc_shops'].forEach(table =>
+    ['nfc_orders', 'nfc_wallets', 'nfc_products', 'nfc_shops', 'nfc_topup_requests'].forEach(table =>
       ch.on('postgres_changes', { event: '*', schema: 'public', table }, fire));
     ch.subscribe();
     setInterval(() => !document.hidden && cb(), 10000); // safety net if realtime is off
