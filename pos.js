@@ -232,7 +232,8 @@ function catChips() {
   if (!cats.includes(S.cat)) S.cat = 'ทั้งหมด';
   return `<div class="cats">${cats.map(c => `<button data-cat="${esc(c)}" class="${c === S.cat ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>`;
 }
-const visibleProducts = () => S.products.filter(p => S.cat === 'ทั้งหมด' || (p.category || 'ทั่วไป') === S.cat);
+const visibleProducts = () => S.products.filter(p => S.cat === 'ทั้งหมด' || (p.category || 'ทั่วไป') === S.cat)
+  .sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0));
 function prodCard(p, cart) {
   const q = cart[p.id] || 0;
   return `<button class="prod ${p.available ? '' : 'off'}" data-add="${p.id}">
@@ -395,12 +396,18 @@ function vIncoming() {
     ${doneToday.length ? `<h3>เสร็จแล้ววันนี้</h3><div class="list orders-grid">${doneToday.map(o => orderCard(o)).join('')}</div>` : ''}`;
 }
 function vManage() {
+  const row = p => `
+      <div class="item ${p.available ? '' : 'item-off'}"><div class="thumb">${pic(p)}</div>
+        <div class="body"><b>${esc(p.name)}</b><small>${esc(p.category || 'ทั่วไป')} · ${fmt(p.price)} ฿</small></div>
+        <button class="switch ${p.available ? 'on' : ''}" data-avail="${p.id}" role="switch" aria-checked="${p.available}" title="${p.available ? 'กดเพื่อปิดขาย' : 'กดเพื่อเปิดขาย'}">
+          <span class="knob"></span><span class="lbl">${p.available ? 'เปิด' : 'ปิด'}</span></button>
+        <button class="btn sm" data-edit="${p.id}">แก้ไข</button></div>`;
+  const on = S.products.filter(p => p.available), off = S.products.filter(p => !p.available);
   return `<div class="row"><h2 class="grow">🍽 จัดการเมนู</h2><button class="btn" data-act="new-prod">+ เพิ่มเมนู</button></div>
-    ${S.products.length ? `<div class="list">${S.products.map(p => `
-      <div class="item"><div class="thumb">${pic(p)}</div>
-        <div class="body"><b>${esc(p.name)}</b><small>${esc(p.category || 'ทั่วไป')} · ${fmt(p.price)} ฿ ${p.available ? '' : '· <span class="amt-minus">หมด</span>'}</small></div>
-        <button class="btn sm ghost" data-avail="${p.id}">${p.available ? 'ปิดขาย' : 'เปิดขาย'}</button>
-        <button class="btn sm" data-edit="${p.id}">แก้ไข</button></div>`).join('')}</div>`
+    ${S.products.length ? `
+      <h3>🟢 เปิดขาย (${on.length})</h3>
+      ${on.length ? `<div class="list">${on.map(row).join('')}</div>` : '<p class="muted">ยังไม่มีเมนูที่เปิดขาย</p>'}
+      ${off.length ? `<h3 class="muted">⚪ ปิดขาย (${off.length})</h3><div class="list">${off.map(row).join('')}</div>` : ''}`
       : `<div class="empty"><div class="big">🍽️</div>ยังไม่มีเมนู กด “+ เพิ่มเมนู” เลย</div>`}`;
 }
 function productSheet(p, draft) {
