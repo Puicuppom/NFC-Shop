@@ -325,7 +325,7 @@ function vIncoming() {
   const visitors = S.wallets.filter(w => w.role === 'buyer').length;
   return `${live
       ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
-      : `<div class="banner idle"><img src="${S.shop?.logo || 'assets/mascot.png'}" alt="" class="${S.shop?.logo ? 'logo-round' : ''}"><div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
+      : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
     <h2>🛎 ออเดอร์ที่ต้องทำ (${paid.length})</h2>
     ${paid.length ? `<div class="list">${paid.map(o => orderCard(o,

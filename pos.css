@@ -212,3 +212,6 @@ h3 { margin: 16px 0 8px; font-size: 17px; }
 #btn-switch { display: inline-flex; align-items: center; gap: 5px; }
 .order .buyer { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .shopcard .owner { display: flex; align-items: center; gap: 4px; }
+.avatar-pick.hero { margin: -70px auto 4px; }
+.avatar-pick.hero .avatar.big { width: 112px; height: 112px; background: #fff; }
+.avatar-pick.hero small { background: #fff; padding: 0 8px; border-radius: 10px; }
