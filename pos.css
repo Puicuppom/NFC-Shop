@@ -340,3 +340,5 @@ main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
 main .linkbtn { display: block; margin: 16px auto 0; }
 .catpick { margin: -2px 0 6px; }
 .chip-btn.on { background: var(--red); border-color: var(--red); color: #fff; }
+.banner.notify { background: #fff8e1; border: 2px solid #ffe08a; flex-wrap: nowrap; }
+@media (max-width: 420px) { .banner.notify { flex-wrap: wrap; } .banner.notify > .row { width: 100%; justify-content: flex-end; } }

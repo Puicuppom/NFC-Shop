@@ -183,6 +183,38 @@ async function refresh() {
   refreshing = false;
   if (again) { again = false; refresh(); }
 }
+/* ---------------- notifications ---------------- */
+let swReg = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r => (swReg = r)).catch(() => {});
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.nfcTab && TABS[S.me.role]?.some(t => t[0] === e.data.nfcTab)) { S.tab = e.data.nfcTab; render(); } });
+const canNotify = () => 'Notification' in window;
+const notifyOn = () => canNotify() && Notification.permission === 'granted';
+async function askNotify() {
+  if (!canNotify()) return toast('มือถือ/เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน', 'bad');
+  const p = await Notification.requestPermission();
+  if (p === 'granted') { toast('🔔 เปิดการแจ้งเตือนแล้ว', 'good'); notify({ title: 'NFC', body: 'ทดสอบแจ้งเตือน 🔔 ใช้งานได้แล้ว', silent: true }); }
+  else toast('ไม่ได้อนุญาตการแจ้งเตือน (เปิดได้ที่ตั้งค่าเบราว์เซอร์)', 'bad');
+  render();
+}
+// แจ้งเตือนเดียวกันทุกช่องทาง: เสียง + สั่น + ข้อความในแอป + แจ้งเตือนของระบบ (เมื่อไม่ได้ดูแอปอยู่)
+async function notify({ title, body, sound = 'bell', kind = 'good', tab, silent }) {
+  if (!silent) {
+    sfx[sound]?.();
+    try { navigator.vibrate?.(sound === 'ching' ? [80, 60, 80] : [200, 80, 200]); } catch {}
+    toast(body, kind);
+  }
+  if (!notifyOn() || (!silent && document.visibilityState === 'visible' && document.hasFocus())) return;
+  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/favicon.png', tag: 'nfc-' + (tab || 'x') + '-' + Date.now(), data: { tab }, vibrate: [200, 80, 200] };
+  try { (swReg || await navigator.serviceWorker?.ready)?.showNotification(title, opts) ?? new Notification(title, opts); }
+  catch { try { new Notification(title, opts); } catch {} }
+}
+function notifyBanner() {
+  if (!canNotify() || Notification.permission !== 'default' || localStorage.getItem('nfc_notify_skip')) return '';
+  return `<div class="banner notify"><span class="big-ico">🔔</span><div class="grow"><b>เปิดการแจ้งเตือน</b><br>
+    <small>${S.me.role === 'seller' ? 'รู้ทันทีเมื่อมีออเดอร์ เรียกเก็บเงิน หรือส่งงาน' : 'รู้ทันทีเมื่ออาหารมา จ่ายเงินแล้ว หรือได้ค่าจ้าง'} แม้สลับไปแอปอื่น</small></div>
+    <div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-act="notify-skip">ไว้ก่อน</button><button class="btn sm" data-act="notify-on">เปิด</button></div></div>`;
+}
+
 function notifyChanges() {
   const snap = Object.fromEntries(S.orders.map(o => [o.id, o.status]));
   const was = S.seenOrders;
@@ -190,28 +222,24 @@ function notifyChanges() {
     const changed = st => S.orders.filter(o => o.status === st && was[o.id] !== st);
     if (S.me.role === 'seller') {
       const fresh = changed('ordered').filter(o => !was[o.id]);
-      const bills = changed('billing');
-      if (bills.length) { sfx.ching(); toast(`🧾 ${bills[0].buyer_name} เรียกเก็บเงิน ${fmt(bills[0].total)} ฿`, 'good'); }
-      else if (fresh.length) { sfx.bell(); toast(`🛎 ออเดอร์ใหม่จาก ${fresh[0].buyer_name}!`, 'good'); }
+      changed('billing').forEach(o => notify({ title: '🧾 เรียกเก็บเงิน', body: `${o.buyer_name} เรียกเก็บเงิน ${fmt(o.total)} ฿`, sound: 'ching', tab: 'incoming' }));
+      fresh.forEach(o => notify({ title: '🛎 ออเดอร์ใหม่!', body: `${o.buyer_name}: ${o.items.map(i => `${i.name}×${i.qty}`).join(', ')}`, tab: 'incoming' }));
     } else {
       const mine = o => o.buyer_id === myWalletId();
-      const served = changed('served').filter(mine), paid = changed('paid').filter(mine);
-      if (paid.length) { sfx.ching(); toast(`✅ จ่ายเงินออเดอร์ #${paid[0].id} แล้ว ขอบคุณค่ะ`, 'good'); }
-      else if (served.length) { sfx.bell(); toast(`🍽 ออเดอร์ #${served[0].id} มาแล้ว! ทานให้อร่อยนะ`, 'good'); }
+      changed('paid').filter(mine).forEach(o => notify({ title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders' }));
+      changed('served').filter(mine).forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id} มาแล้ว! ทานให้อร่อยนะ`, tab: 'myorders' }));
+      changed('cancelled').filter(mine).filter(o => was[o.id]).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}`, sound: 'bad', kind: 'bad', tab: 'myorders' }));
     }
   }
   S.seenOrders = snap;
   const tsnap = Object.fromEntries((S.topups || []).map(t => [t.id, t.status]));
   if (S.seenTopups) {
     if (S.me.role === 'seller') {
-      const fresh = pendingTopups().filter(t => !S.seenTopups[t.id]);
-      if (fresh.length) { sfx.bell(); toast(`💪 ${fresh[0].buyer_name} ทำงานเสร็จ: ${fresh[0].note || ''}`, 'good'); }
+      pendingTopups().filter(t => !S.seenTopups[t.id]).forEach(t => notify({ title: '💪 มีงานส่งตรวจ', body: `${t.buyer_name} ทำงานเสร็จ: ${t.note || ''}`, tab: 'incoming' }));
     } else {
-      const done = myTopups().filter(t => t.status !== 'pending' && S.seenTopups[t.id] === 'pending');
-      if (done.length) {
-        if (done[0].status === 'approved') { sfx.ching(); toast(`🎉 ได้ค่าจ้าง ${fmt(done[0].amount)} ฿ แล้ว! เก่งมาก`, 'good'); }
-        else toast('คนขายบอกว่างานยังไม่เสร็จ ลองทำอีกทีนะ 💪', 'bad');
-      }
+      myTopups().filter(t => t.status !== 'pending' && S.seenTopups[t.id] === 'pending').forEach(t => t.status === 'approved'
+        ? notify({ title: '🎉 ได้ค่าจ้างแล้ว!', body: `ได้ค่าจ้าง ${fmt(t.amount)} ฿ แล้ว! เก่งมาก`, sound: 'ching', tab: 'wallet' })
+        : notify({ title: '💪 ลองอีกทีนะ', body: 'คนขายบอกว่างานยังไม่เสร็จ ลองทำอีกทีนะ 💪', sound: 'bad', kind: 'bad', tab: 'wallet' }));
     }
   }
   S.seenTopups = tsnap;
@@ -242,6 +270,8 @@ function render() {
     const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : 0;
     return `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${emo}</span>${label}${dot ? `<i class="dot">${dot}</i>` : ''}</button>`;
   }).join('');
+  const badge = S.me.role === 'seller' ? pending : myReady;
+  document.title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง');
   const views = { menu: vMenu, myorders: vMyOrders, wallet: vWallet, incoming: vIncoming, manage: vManage, shopinfo: vShopInfo };
   const main = $('#main'), y = main.scrollTop;
   // กำลังพิมพ์อยู่ → ยังไม่วาดหน้าใหม่ (ไม่งั้นข้อความ/คีย์บอร์ดหาย) รอพิมพ์เสร็จค่อยวาด
@@ -362,7 +392,7 @@ function vMyOrders() {
   const act = o => o.status === 'served' ? `<button class="btn blue grow" data-bill="${o.id}">🧾 เรียกเก็บเงิน ${fmt(o.total)} ฿</button>`
     : o.status === 'ordered' ? `<small class="muted grow">คนขายกำลังทำอาหาร…</small>`
     : o.status === 'billing' ? `<small class="muted grow">⏳ รอคนขายยืนยันรับเงิน</small>` : '';
-  return `<h2>🧾 ออเดอร์ของฉัน</h2>
+  return `${notifyBanner()}<h2>🧾 ออเดอร์ของฉัน</h2>
     ${unpaid ? `<div class="banner idle-bill"><b>ยอดที่ยังไม่ได้จ่าย ${fmt(unpaid)} ฿</b> <small class="muted">· 👛 ${fmt(myWallet()?.balance)} ฿</small></div>` : ''}
     <div class="list orders-grid">${mine.map(o => orderCard(o, act(o))).join('')}</div>`;
 }
@@ -424,6 +454,7 @@ function vWallet() {
       : '<p class="muted">ร้านนี้ยังไม่มีงานให้ทำ</p>'}
     ${myTopups().length ? `<div class="list" style="margin-top:10px">${myTopups().slice(0, 5).map(topupRow).join('')}</div>` : ''}
     <h3>ประวัติ</h3>${txnList()}
+    <button class="linkbtn" data-act="${notifyOn() ? 'notify-test' : 'notify-on'}">${notifyOn() ? '🔔 แจ้งเตือนเปิดอยู่ · แตะเพื่อทดสอบ' : '🔕 แจ้งเตือนปิดอยู่ · แตะเพื่อเปิด'}</button>
     <button class="linkbtn" data-act="profile">👤 เปลี่ยนชื่อ / รูป / ออกจากระบบ</button>
     <p class="ver">${verText()}</p>`;
 }
@@ -436,7 +467,7 @@ function vIncoming() {
   const live = shopLive(S.shop);
   const visitors = S.wallets.filter(w => w.role === 'buyer').length;
   const empty = !billing.length && !ordered.length && !served.length && !pendingTopups().length;
-  return `${live
+  return `${notifyBanner()}${live
       ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
       : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
@@ -596,6 +627,7 @@ function vShopInfo() {
       <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00 น.) · หาเงินเพิ่มได้ด้วยการทำงานแลกเงิน</p>
       <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
       <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
+      <button class="linkbtn" data-act="${notifyOn() ? 'notify-test' : 'notify-on'}">${notifyOn() ? '🔔 แจ้งเตือนเปิดอยู่ · แตะเพื่อทดสอบ' : '🔕 แจ้งเตือนปิดอยู่ · แตะเพื่อเปิด'}</button>
       <button class="linkbtn" data-act="profile">👤 เปลี่ยนชื่อ / รูป / ออกจากระบบ</button>
       <p class="ver">${verText()}</p>
     </div>
@@ -664,6 +696,9 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'notify-on': return askNotify();
+    case 'notify-test': return notify({ title: '🔔 ทดสอบแจ้งเตือน', body: 'แจ้งเตือนทำงานปกติ 👍', silent: false });
+    case 'notify-skip': localStorage.setItem('nfc_notify_skip', '1'); return render();
     case 'profile': return openProfile();
     case 'save-job': {
       const title = $('#ej-title').value.trim(), reward = Math.round(+$('#ej-reward').value || 0);
