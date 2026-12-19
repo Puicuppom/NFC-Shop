@@ -11,40 +11,45 @@ export const SEED_PRODUCTS = [
   { name: 'ไอศกรีม',       price: 25,  category: 'ของหวาน',   emoji: '🍦' },
   { name: 'บักเก็ตครอบครัว', price: 199, category: 'ชุดสุดคุ้ม', emoji: '🪣' },
 ];
-
-const shopWalletId = shop => `${shop}:shop`;
+export const SHOP_STALE_MS = 3 * 60 * 1000;   // a shop without heartbeat for 3 min is hidden
+export const shopWalletId = shop => `${shop}:shop`;
+export const buyerWalletId = device => `buyer:${device}`;
 const nowIso = () => new Date().toISOString();
+const isLive = s => s.is_open && s.last_seen && Date.now() - new Date(s.last_seen).getTime() < SHOP_STALE_MS;
 
 /* ====================== LOCAL STORE ====================== */
 class LocalStore {
-  constructor(shop) {
-    this.mode = 'local';
-    this.shop = shop;
-    this.key = 'nfc_db_v1';
+  constructor() {
+    this.mode = 'local'; this.shop = null; this.key = 'nfc_db_v2';
     this.bc = 'BroadcastChannel' in window ? new BroadcastChannel('nfc_db') : null;
   }
-  db() {
-    return JSON.parse(localStorage.getItem(this.key) || 'null') ||
-      { shops: {}, products: [], wallets: [], orders: [], txns: [], seq: 1 };
-  }
-  write(db) {
-    localStorage.setItem(this.key, JSON.stringify(db));
-    this.bc?.postMessage('changed');
-    this._cb?.();
-  }
+  setShop(code) { this.shop = code; }
+  db() { return JSON.parse(localStorage.getItem(this.key) || 'null') || { shops: {}, products: [], wallets: [], orders: [], txns: [], seq: 1 }; }
+  write(db, quiet) { localStorage.setItem(this.key, JSON.stringify(db)); if (!quiet) { this.bc?.postMessage('changed'); this._cb?.(); } }
   id(db) { return db.seq++; }
+  txn(db, t) { db.txns.push({ id: this.id(db), created_at: nowIso(), ...t }); }
 
-  async getShop() {
+  async listOpenShops() {
     const db = this.db();
-    if (!db.shops[this.shop]) {
-      db.shops[this.shop] = { code: this.shop, name: `ร้าน NFC (${this.shop})`, allow_self_topup: true, start_balance: 500 };
-      SEED_PRODUCTS.forEach((p, i) => db.products.push({ id: this.id(db), shop: this.shop, available: true, image: null, sort: i, ...p }));
-      db.wallets.push({ id: shopWalletId(this.shop), shop: this.shop, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 });
-      this.write(db);
-    }
-    return db.shops[this.shop];
+    return Object.values(db.shops).filter(isLive)
+      .map(s => ({ ...s, menu_count: db.products.filter(p => p.shop === s.code && p.available).length }));
   }
+  async claimShop({ code, name, ownerName, ownerDevice }) {
+    const db = this.db();
+    if (!db.shops[code]) {
+      db.shops[code] = { code, name, allow_self_topup: true, start_balance: 500, is_open: false, last_seen: null };
+      SEED_PRODUCTS.forEach((p, i) => db.products.push({ id: this.id(db), shop: code, available: true, image: null, sort: i, ...p }));
+      db.wallets.push({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 });
+    }
+    Object.assign(db.shops[code], { owner_name: ownerName, owner_device: ownerDevice });
+    this.write(db);
+    return db.shops[code];
+  }
+  async getShop() { return this.db().shops[this.shop] || null; }
   async updateShop(patch) { const db = this.db(); Object.assign(db.shops[this.shop], patch); this.write(db); }
+  async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
+  async heartbeat() { const db = this.db(); if (db.shops[this.shop]) { db.shops[this.shop].last_seen = nowIso(); this.write(db, true); } }
+
   async listProducts() { return this.db().products.filter(p => p.shop === this.shop).sort((a, b) => a.sort - b.sort || a.id - b.id); }
   async upsertProduct(p) {
     const db = this.db();
@@ -53,30 +58,38 @@ class LocalStore {
     this.write(db);
   }
   async deleteProduct(id) { const db = this.db(); db.products = db.products.filter(p => p.id !== id); this.write(db); }
+
   async ensureWallet({ id, name, role }) {
     const db = this.db();
     let w = db.wallets.find(x => x.id === id);
     if (!w) {
       const start = role === 'buyer' ? (db.shops[this.shop]?.start_balance ?? 500) : 0;
-      w = { id, shop: this.shop, name, role, balance: start };
+      w = { id, shop: role === 'buyer' ? null : this.shop, name, role, balance: start };
       db.wallets.push(w);
-      if (start) db.txns.push({ id: this.id(db), shop: this.shop, wallet_id: id, amount: start, kind: 'topup', note: 'เงินตั้งต้น', created_at: nowIso() });
-      this.write(db);
-    } else if (w.name !== name) { w.name = name; this.write(db); }
+      if (start) this.txn(db, { shop: this.shop || 'global', wallet_id: id, amount: start, kind: 'topup', note: 'เงินตั้งต้น' });
+    }
+    w.name = name;
+    if (role === 'buyer' && this.shop) w.last_shop = this.shop;
+    this.write(db);
     return w;
   }
-  async listWallets() { return this.db().wallets.filter(w => w.shop === this.shop); }
+  async listWallets() {
+    return this.db().wallets.filter(w => (w.role === 'shop' && w.shop === this.shop) || (w.role === 'buyer' && w.last_shop === this.shop));
+  }
+  async getWallet(id) { return this.db().wallets.find(w => w.id === id) || null; }
   async topup(walletId, amount, note = 'เติมเงิน') {
     const db = this.db();
     const w = db.wallets.find(x => x.id === walletId);
     if (!w) throw new Error('NO_WALLET');
     if (w.balance + amount < 0) throw new Error('NOT_ENOUGH');
     w.balance += amount;
-    db.txns.push({ id: this.id(db), shop: this.shop, wallet_id: walletId, amount, kind: amount >= 0 ? 'topup' : 'adjust', note, created_at: nowIso() });
+    this.txn(db, { shop: this.shop || 'global', wallet_id: walletId, amount, kind: amount >= 0 ? 'topup' : 'adjust', note });
     this.write(db);
   }
   async placeOrder({ buyerId, buyerName, items, total, status = 'paid' }) {
     const db = this.db();
+    const shop = db.shops[this.shop];
+    if (status === 'paid' && !isLive(shop)) throw new Error('SHOP_CLOSED');
     const till = db.wallets.find(x => x.id === shopWalletId(this.shop));
     const oid = this.id(db);
     if (buyerId) {
@@ -84,10 +97,10 @@ class LocalStore {
       if (!w) throw new Error('NO_WALLET');
       if (w.balance < total) throw new Error('NOT_ENOUGH');
       w.balance -= total;
-      db.txns.push({ id: this.id(db), shop: this.shop, wallet_id: buyerId, amount: -total, kind: 'pay', note: `ออเดอร์ #${oid}`, order_id: oid, created_at: nowIso() });
+      this.txn(db, { shop: this.shop, wallet_id: buyerId, amount: -total, kind: 'pay', note: `${shop.name} #${oid}`, order_id: oid });
     }
     till.balance += total;
-    db.txns.push({ id: this.id(db), shop: this.shop, wallet_id: till.id, amount: total, kind: 'sale', note: `ขาย #${oid} · ${buyerName}`, order_id: oid, created_at: nowIso() });
+    this.txn(db, { shop: this.shop, wallet_id: till.id, amount: total, kind: 'sale', note: `ขาย #${oid} · ${buyerName}`, order_id: oid });
     db.orders.push({ id: oid, shop: this.shop, buyer_id: buyerId, buyer_name: buyerName, items, total, status, created_at: nowIso() });
     this.write(db);
     return oid;
@@ -99,13 +112,11 @@ class LocalStore {
     const o = db.orders.find(x => x.id === id);
     if (!o || o.status === 'cancelled' || o.status === 'done') return;
     o.status = 'cancelled';
-    const till = db.wallets.find(x => x.id === shopWalletId(this.shop));
-    till.balance -= o.total;
-    db.txns.push({ id: this.id(db), shop: this.shop, wallet_id: till.id, amount: -o.total, kind: 'refund', note: `ยกเลิก #${id}`, order_id: id, created_at: nowIso() });
-    if (o.buyer_id) {
-      const w = db.wallets.find(x => x.id === o.buyer_id);
-      if (w) { w.balance += o.total; db.txns.push({ id: this.id(db), shop: this.shop, wallet_id: w.id, amount: o.total, kind: 'refund', note: `คืนเงิน #${id}`, order_id: id, created_at: nowIso() }); }
-    }
+    const till = db.wallets.find(x => x.id === shopWalletId(o.shop));
+    till.balance = Math.max(0, till.balance - o.total);
+    this.txn(db, { shop: o.shop, wallet_id: till.id, amount: -o.total, kind: 'refund', note: `ยกเลิก #${id}`, order_id: id });
+    const w = o.buyer_id && db.wallets.find(x => x.id === o.buyer_id);
+    if (w) { w.balance += o.total; this.txn(db, { shop: o.shop, wallet_id: w.id, amount: o.total, kind: 'refund', note: `คืนเงิน #${id}`, order_id: id }); }
     this.write(db);
   }
   async listTxns(walletId) { return this.db().txns.filter(t => t.wallet_id === walletId).sort((a, b) => b.id - a.id).slice(0, 100); }
@@ -113,27 +124,40 @@ class LocalStore {
     this._cb = cb;
     window.addEventListener('storage', e => e.key === this.key && cb());
     if (this.bc) this.bc.onmessage = () => cb();
+    setInterval(() => !document.hidden && cb(), 15000);
   }
 }
 
 /* ====================== SUPABASE STORE ====================== */
 class SupaStore {
-  constructor(sb, shop) { this.mode = 'cloud'; this.sb = sb; this.shop = shop; }
+  constructor(sb) { this.mode = 'cloud'; this.sb = sb; this.shop = null; }
+  setShop(code) { this.shop = code; }
   ok({ data, error }) { if (error) throw new Error(error.message); return data; }
 
-  async getShop() {
-    const sb = this.sb;
-    let shop = this.ok(await sb.from('nfc_shops').select('*').eq('code', this.shop).maybeSingle());
-    if (!shop) {
-      this.ok(await sb.from('nfc_shops').upsert({ code: this.shop, name: `ร้าน NFC (${this.shop})` }, { onConflict: 'code', ignoreDuplicates: true }));
-      shop = this.ok(await sb.from('nfc_shops').select('*').eq('code', this.shop).single());
-      const count = this.ok(await sb.from('nfc_products').select('id').eq('shop', this.shop));
-      if (!count.length) this.ok(await sb.from('nfc_products').insert(SEED_PRODUCTS.map((p, i) => ({ ...p, shop: this.shop, sort: i }))));
-    }
-    await sb.from('nfc_wallets').upsert({ id: shopWalletId(this.shop), shop: this.shop, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 }, { onConflict: 'id', ignoreDuplicates: true });
-    return shop;
+  async listOpenShops() {
+    const since = new Date(Date.now() - SHOP_STALE_MS).toISOString();
+    const shops = this.ok(await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since).order('last_seen', { ascending: false }));
+    if (!shops.length) return [];
+    const prods = this.ok(await this.sb.from('nfc_products').select('shop').eq('available', true).in('shop', shops.map(s => s.code)));
+    return shops.map(s => ({ ...s, menu_count: prods.filter(p => p.shop === s.code).length }));
   }
+  async claimShop({ code, name, ownerName, ownerDevice }) {
+    const sb = this.sb;
+    let shop = this.ok(await sb.from('nfc_shops').select('*').eq('code', code).maybeSingle());
+    if (!shop) {
+      this.ok(await sb.from('nfc_shops').insert({ code, name, owner_name: ownerName, owner_device: ownerDevice }));
+      this.ok(await sb.from('nfc_products').insert(SEED_PRODUCTS.map((p, i) => ({ ...p, shop: code, sort: i }))));
+    } else {
+      this.ok(await sb.from('nfc_shops').update({ owner_name: ownerName, owner_device: ownerDevice }).eq('code', code));
+    }
+    await sb.from('nfc_wallets').upsert({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 }, { onConflict: 'id', ignoreDuplicates: true });
+    return this.ok(await sb.from('nfc_shops').select('*').eq('code', code).single());
+  }
+  async getShop() { return this.ok(await this.sb.from('nfc_shops').select('*').eq('code', this.shop).maybeSingle()); }
   async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); }
+  async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
+  async heartbeat() { if (this.shop) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', this.shop); }
+
   async listProducts() { return this.ok(await this.sb.from('nfc_products').select('*').eq('shop', this.shop).order('sort').order('id')); }
   async upsertProduct(p) {
     const row = { ...p, shop: this.shop };
@@ -141,13 +165,16 @@ class SupaStore {
     else { delete row.id; row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
   }
   async deleteProduct(id) { this.ok(await this.sb.from('nfc_products').delete().eq('id', id)); }
+
   async ensureWallet({ id, name, role }) {
     return this.ok(await this.sb.rpc('nfc_ensure_wallet', { p_id: id, p_shop: this.shop, p_name: name, p_role: role }));
   }
-  async listWallets() { return this.ok(await this.sb.from('nfc_wallets').select('*').eq('shop', this.shop).order('name')); }
-  async topup(walletId, amount, note = 'เติมเงิน') {
-    this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note }));
+  async listWallets() {
+    return this.ok(await this.sb.from('nfc_wallets').select('*')
+      .or(`and(role.eq.shop,shop.eq.${this.shop}),and(role.eq.buyer,last_shop.eq.${this.shop})`).order('name'));
   }
+  async getWallet(id) { return this.ok(await this.sb.from('nfc_wallets').select('*').eq('id', id).maybeSingle()); }
+  async topup(walletId, amount, note = 'เติมเงิน') { this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note })); }
   async placeOrder({ buyerId, buyerName, items, total, status = 'paid' }) {
     return this.ok(await this.sb.rpc('nfc_place_order', {
       p_shop: this.shop, p_buyer: buyerId || null, p_buyer_name: buyerName, p_items: items, p_total: total, p_status: status,
@@ -160,29 +187,22 @@ class SupaStore {
   subscribe(cb) {
     let t;
     const fire = () => { clearTimeout(t); t = setTimeout(cb, 150); };
-    const ch = this.sb.channel(`nfc-${this.shop}`);
+    const ch = this.sb.channel('nfc-all');
     ['nfc_orders', 'nfc_wallets', 'nfc_products', 'nfc_shops'].forEach(table =>
-      ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: table === 'nfc_shops' ? `code=eq.${this.shop}` : `shop=eq.${this.shop}` }, fire));
+      ch.on('postgres_changes', { event: '*', schema: 'public', table }, fire));
     ch.subscribe();
-    setInterval(() => !document.hidden && cb(), 8000); // safety net if realtime is off
+    setInterval(() => !document.hidden && cb(), 10000); // safety net if realtime is off
     window.addEventListener('focus', cb);
   }
 }
 
-export async function createStore(shop) {
+export async function createStore() {
   const cfg = window.NFC_CONFIG || {};
   if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_URL.includes('YOUR_')) {
     try {
       const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      const store = new SupaStore(createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY), shop);
-      await store.getShop();
-      return store;
-    } catch (e) {
-      console.warn('Supabase unavailable, using local mode', e);
-    }
+      return new SupaStore(createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY));
+    } catch (e) { console.warn('Supabase unavailable, using local mode', e); }
   }
-  const store = new LocalStore(shop);
-  await store.getShop();
-  return store;
+  return new LocalStore();
 }
-export { shopWalletId };

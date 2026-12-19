@@ -21,11 +21,10 @@
       <p class="sub">ร้านจำลองของน้องเชฟ · ใช้เงินปลอมใน NFC Wallet</p>
       <img class="mascot" src="assets/mascot.png" alt="" />
       <label class="field"><span>ชื่อของฉัน</span><input id="in-name" maxlength="20" placeholder="เช่น น้องปุ้ย" /></label>
-      <label class="field"><span>รหัสร้าน (เล่นด้วยกันให้ใช้รหัสเดียวกัน)</span><input id="in-shop" maxlength="20" placeholder="NFC" /></label>
       <p class="label">เลือกบทบาท</p>
       <div class="roles">
-        <button class="role" data-role="seller"><span>🧑‍🍳</span><b>คนขาย</b><small>เพิ่มเมนู รับออเดอร์ คิดเงิน</small></button>
-        <button class="role" data-role="buyer"><span>🧒</span><b>คนซื้อ</b><small>เลือกของ จ่ายด้วย Wallet</small></button>
+        <button class="role" data-role="seller"><span>🧑‍🍳</span><b>คนขาย</b><small>เปิดร้าน รอลูกค้า รับออเดอร์</small></button>
+        <button class="role" data-role="buyer"><span>🧒</span><b>คนซื้อ</b><small>เลือกร้าน ซื้อของ จ่ายด้วย Wallet</small></button>
       </div>
       <a class="game-link" href="game.html">🎮 มินิเกมเปิดร้าน NFC</a>
       <div class="mode" id="mode-line"></div>
@@ -37,6 +36,7 @@
     <header class="top">
       <div class="brand"><img src="assets/favicon.png" alt="" /><div><b>NFC</b><small id="shop-name">ร้าน</small></div></div>
       <button class="chip wallet-chip" id="wallet-chip">👛 <b id="wallet-bal">0</b></button>
+      <button class="chip" id="btn-shops" title="เปลี่ยนร้าน" hidden>🏪 ร้าน</button>
       <button class="chip" id="btn-switch" title="เปลี่ยนบทบาท"><span id="role-badge">🧑‍🍳 คนขาย</span> ⇄</button>
     </header>
     <main id="main"></main>

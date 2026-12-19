@@ -173,3 +173,21 @@ h3 { margin: 16px 0 8px; font-size: 17px; }
 @keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 .pulse { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(42,157,88,.25); } }
+
+/* ---------- open shop / shop picker ---------- */
+.banner { border-radius: 18px; padding: 12px 14px; margin-bottom: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.banner.open { background: #d8f3e2; color: #1e6b3e; border: 2px solid #9fdcb7; }
+.banner.closed { background: #fde2e2; color: var(--red-d); border: 2px solid #f6b5b5; }
+.banner.idle { background: #fff; box-shadow: 0 4px 0 var(--sand); flex-direction: column; text-align: center; padding: 16px; }
+.banner.idle img { width: 110px; }
+.banner.idle .btn.block { font-size: 22px; }
+.shopcard { width: 100%; border: 0; text-align: left; background: #fff; border-radius: 18px; padding: 12px; box-shadow: 0 4px 0 var(--sand); display: flex; gap: 12px; align-items: center; animation: up .25s; }
+.shopcard:active { transform: scale(.98); }
+.shopcard .thumb { width: 60px; height: 60px; border-radius: 50%; overflow: hidden; flex: none; }
+.shopcard .thumb img { width: 100%; }
+.shopcard .body { flex: 1; min-width: 0; }
+.shopcard .body b { display: block; font-size: 18px; }
+.shopcard small { color: var(--muted); }
+.openpill { background: #d8f3e2; color: var(--green); font-weight: 600; font-size: 13px; padding: 4px 10px; border-radius: 20px; white-space: nowrap; }
+.wait { display: block; animation: bob 1.6s ease-in-out infinite; }
+#btn-shops { background: #fff; color: var(--red-d); }
