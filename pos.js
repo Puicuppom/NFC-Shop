@@ -69,11 +69,16 @@ function errMsg(e) {
 
 /* ---------------- login ---------------- */
 $('#in-name').value = S.me.name || '';
+const avatarHtml = (src, fallback = '🙂') => src ? `<img src="${src}" alt="">` : `<span>${fallback}</span>`;
+const renderLoginAvatar = () => { $('#btn-avatar').innerHTML = avatarHtml(S.me.avatar); };
+renderLoginAvatar();
+$('#btn-avatar').onclick = () => { S.pickFor = 'avatar'; $('#file-pick').click(); };
+const buyerAvatar = id => S.wallets.find(w => w.id === id)?.avatar || (id === myWalletId() ? S.me.avatar : null);
 document.querySelectorAll('.role').forEach(b => b.onclick = () => {
   const name = $('#in-name').value.trim();
   if (!name) { shake($('#in-name')); return toast('ใส่ชื่อก่อนนะ 😊'); }
   const role = b.dataset.role;
-  S.me = { name, role, shop: role === 'seller' ? mySellerShop() : null };
+  S.me = { name, role, shop: role === 'seller' ? mySellerShop() : null, avatar: S.me.avatar || null };
   saveMe(); enter();
 });
 const saveMe = () => localStorage.setItem('nfc_me', JSON.stringify(S.me));
@@ -89,14 +94,15 @@ async function enter() {
   if (!S.store) { S.store = await createStore(); S.store.subscribe(() => refresh()); }
   if (S.me.role === 'seller') {
     S.store.setShop(S.me.shop);
-    await S.store.claimShop({ code: S.me.shop, name: `ร้าน NFC ของ${S.me.name}`, ownerName: S.me.name, ownerDevice: deviceId });
+    await S.store.claimShop({ code: S.me.shop, name: `ร้าน NFC ของ${S.me.name}`, ownerName: S.me.name, ownerDevice: deviceId, ownerAvatar: S.me.avatar || null });
     await S.store.ensureWallet({ id: myWalletId(), name: 'ลิ้นชักร้าน', role: 'shop' });
     S.tab = 'incoming';
   } else {
     await enterShop(S.me.shop, true);
   }
   S.cart = {}; S.posCart = {}; S.seenOrders = null;
-  $('#role-badge').textContent = S.me.role === 'seller' ? '🧑‍🍳 คนขาย' : `🧒 ${S.me.name}`;
+  $('#role-badge').textContent = S.me.role === 'seller' ? (S.me.avatar ? 'คนขาย' : '🧑‍🍳 คนขาย') : (S.me.avatar ? S.me.name : `🧒 ${S.me.name}`);
+  $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
   $('#v-login').classList.remove('on'); $('#v-app').classList.add('on');
   clearInterval(heartbeatT);
   heartbeatT = setInterval(() => { if (S.me.role === 'seller' && S.shop?.is_open) S.store.heartbeat(); }, 30000);
@@ -107,8 +113,15 @@ async function enterShop(code, silent) {
   S.me.shop = code || null; saveMe();
   S.store.setShop(S.me.shop);
   await S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' });
+  if (S.me.avatar !== undefined) await S.store.setAvatar(myWalletId(), S.me.avatar || null).catch(() => {});
   S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.cart = {}; S.seenOrders = null;
   if (!silent) { $('#main').scrollTop = 0; await refresh(); }
+}
+async function syncAvatar() {
+  if (S.me.role === 'seller') await S.store.updateShop({ owner_avatar: S.me.avatar || null });
+  else await S.store.setAvatar(myWalletId(), S.me.avatar || null);
+  $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
+  await refresh();
 }
 async function setShopOpen(open) {
   await S.store.setOpen(open);
@@ -215,7 +228,7 @@ function vShops() {
     ${shops.length ? `<div class="list">${shops.map(sh => `
       <button class="shopcard" data-shop="${esc(sh.code)}">
         <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
-        <div class="body"><b>${esc(sh.name)}</b><small>🧑‍🍳 ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small></div>
+        <div class="body"><b>${esc(sh.name)}</b><small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small></div>
         <span class="openpill">🟢 เปิดอยู่</span></button>`).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}`;
 }
@@ -270,7 +283,7 @@ function receipt(oid, items, total, note) {
 }
 function orderCard(o, actions = '') {
   return `<div class="order ${o.status} ${o.status === 'ready' ? 'pulse' : ''}">
-    <div class="head"><b>#${o.id} · ${esc(o.buyer_name)}</b><span class="status ${o.status}">${STATUS[o.status]}</span></div>
+    <div class="head"><div class="buyer">${o.buyer_id ? `<span class="avatar sm">${avatarHtml(buyerAvatar(o.buyer_id), '🧒')}</span>` : '<span class="avatar sm"><span>💵</span></span>'}<b>#${o.id} · ${esc(o.buyer_name)}</b></div><span class="status ${o.status}">${STATUS[o.status]}</span></div>
     <ul>${o.items.map(i => `<li>${esc(i.emoji || '')} ${esc(i.name)} ×${i.qty}</li>`).join('')}</ul>
     <div class="row"><small class="muted grow">${dateStr(o.created_at)}</small><b>${fmt(o.total)} ฿</b></div>
     ${actions ? `<div class="row" style="margin-top:8px">${actions}</div>` : ''}</div>`;
@@ -283,7 +296,7 @@ function vMyOrders() {
 }
 function walletCard(w, title) {
   return `<div class="wcard"><div class="lbl">${title}</div><div class="bal">${fmt(w?.balance)} ฿</div>
-    <div class="who"><img src="assets/favicon.png" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
+    <div class="who"><img src="${(w?.role === 'buyer' ? w?.avatar : S.shop?.logo) || 'assets/favicon.png'}" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
 }
 function txnList() {
   if (!S.txns.length) return '<div class="empty">ยังไม่มีรายการ</div>';
@@ -295,6 +308,8 @@ function txnList() {
 function vWallet() {
   const w = myWallet();
   return `<h2>👛 NFC Wallet</h2>${walletCard(w, 'ยอดเงินคงเหลือ')}
+    <div class="row" style="margin-top:10px"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div class="grow"><b>${esc(S.me.name)}</b><br><small class="muted">รูปนี้คนขายจะเห็นตอนเราสั่งของ</small></div>
+      <button class="btn sm blue" data-act="pick-avatar">📷 เปลี่ยนรูป</button></div>
     ${S.shop.allow_self_topup ? `<h3>เติมเงิน (จำลอง)</h3><div class="topups">${[20, 50, 100, 500].map(a =>
       `<button class="btn blue" data-topup="${a}">+${a}</button>`).join('')}</div>`
       : `<p class="muted">💡 ร้านนี้ให้คนขายเป็นคนเติมเงินให้</p>`}
@@ -399,11 +414,11 @@ async function saveProduct() {
   catch (err) { toast(errMsg(err), 'bad'); }
 }
 // photo → square, max 360px JPEG (keeps the database small)
-function resizeImage(file) {
+function resizeImage(file, max = 360) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
-      const s = Math.min(img.width, img.height), size = Math.min(360, s);
+      const s = Math.min(img.width, img.height), size = Math.min(max, s);
       const c = document.createElement('canvas'); c.width = c.height = size;
       const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size);
       ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
@@ -415,6 +430,15 @@ function resizeImage(file) {
 $('#file-pick').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
+  if (S.pickFor === 'avatar') {
+    S.pickFor = null;
+    try {
+      S.me.avatar = await resizeImage(f, 240); saveMe(); renderLoginAvatar();
+      if (S.store && S.me.role) await syncAvatar();
+      toast('ใส่รูปของฉันแล้ว ✅', 'good');
+    } catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
+    return;
+  }
   if (S.pickFor === 'logo') {
     S.pickFor = null;
     try { const logo = await resizeImage(f); await S.store.updateShop({ logo }); sfx.ching(); toast('ใส่โลโก้ร้านแล้ว ✅', 'good'); await refresh(); }
@@ -442,7 +466,7 @@ function vShopInfo() {
       <div class="stat"><small>ขายดีสุด</small><b style="font-size:17px">${top ? `${esc(top[0])} ×${top[1]}` : '-'}</b></div>
     </div>
     <h3>👛 Wallet ลูกค้า (${buyers.length})</h3>
-    ${buyers.length ? `<div class="list">${buyers.map(w => `<div class="item"><div class="thumb">🧒</div>
+    ${buyers.length ? `<div class="list">${buyers.map(w => `<div class="item"><div class="thumb avatar-thumb">${avatarHtml(w.avatar, '🧒')}</div>
       <div class="body"><b>${esc(w.name)}</b><small>คงเหลือ ${fmt(w.balance)} ฿</small></div>
       <button class="btn sm blue" data-give="${esc(w.id)}" data-amt="50">+50</button>
       <button class="btn sm blue" data-give="${esc(w.id)}" data-amt="100">+100</button></div>`).join('')}</div>`
@@ -510,6 +534,7 @@ document.addEventListener('click', async e => {
     case 'pos-charge': return posCharge();
     case 'new-prod': return productSheet(null);
     case 'pick-img': S.pickFor = 'product'; return $('#file-pick').click();
+    case 'pick-avatar': S.pickFor = 'avatar'; return $('#file-pick').click();
     case 'pick-logo': S.pickFor = 'logo'; return $('#file-pick').click();
     case 'rm-logo': await S.store.updateShop({ logo: null }); toast('กลับไปใช้โลโก้ NFC แล้ว'); return refresh();
     case 'rm-img': syncForm(); S.editing.image = null; return reopenEditing();

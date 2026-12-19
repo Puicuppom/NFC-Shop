@@ -19,7 +19,8 @@
       <div class="badge"><img src="assets/icon-512.png" alt="NFC" /></div>
       <h1 class="logo">NFC</h1>
       <p class="sub">ร้านจำลองของน้องเชฟ · ใช้เงินปลอมใน NFC Wallet</p>
-      <img class="mascot" src="assets/mascot.png" alt="" />
+      <div class="avatar-pick"><button class="avatar big" id="btn-avatar" type="button"><span>🙂</span></button>
+        <small class="muted">แตะเพื่อใส่รูปของฉัน</small></div>
       <label class="field"><span>ชื่อของฉัน</span><input id="in-name" maxlength="20" placeholder="เช่น น้องปุ้ย" /></label>
       <p class="label">เลือกบทบาท</p>
       <div class="roles">
@@ -37,7 +38,7 @@
       <div class="brand"><img id="brand-logo" src="assets/favicon.png" alt="" /><div><b>NFC</b><small id="shop-name">ร้าน</small></div></div>
       <button class="chip wallet-chip" id="wallet-chip">👛 <b id="wallet-bal">0</b></button>
       <button class="chip" id="btn-shops" title="เปลี่ยนร้าน" hidden>🏪 ร้าน</button>
-      <button class="chip" id="btn-switch" title="เปลี่ยนบทบาท"><span id="role-badge">🧑‍🍳 คนขาย</span> ⇄</button>
+      <button class="chip" id="btn-switch" title="เปลี่ยนบทบาท"><img id="me-avatar" class="mini-av" alt="" hidden><span id="role-badge">🧑‍🍳 คนขาย</span> ⇄</button>
     </header>
     <main id="main"></main>
     <nav class="tabs" id="tabs"></nav>

@@ -34,14 +34,14 @@ class LocalStore {
     return Object.values(db.shops).filter(isLive)
       .map(s => ({ ...s, menu_count: db.products.filter(p => p.shop === s.code && p.available).length }));
   }
-  async claimShop({ code, name, ownerName, ownerDevice }) {
+  async claimShop({ code, name, ownerName, ownerDevice, ownerAvatar = null }) {
     const db = this.db();
     if (!db.shops[code]) {
       db.shops[code] = { code, name, allow_self_topup: true, start_balance: 500, is_open: false, last_seen: null };
       SEED_PRODUCTS.forEach((p, i) => db.products.push({ id: this.id(db), shop: code, available: true, image: null, sort: i, ...p }));
       db.wallets.push({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 });
     }
-    Object.assign(db.shops[code], { owner_name: ownerName, owner_device: ownerDevice });
+    Object.assign(db.shops[code], { owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar });
     this.write(db);
     return db.shops[code];
   }
@@ -77,6 +77,7 @@ class LocalStore {
     return this.db().wallets.filter(w => (w.role === 'shop' && w.shop === this.shop) || (w.role === 'buyer' && w.last_shop === this.shop));
   }
   async getWallet(id) { return this.db().wallets.find(w => w.id === id) || null; }
+  async setAvatar(id, avatar) { const db = this.db(); const w = db.wallets.find(x => x.id === id); if (w) { w.avatar = avatar; this.write(db); } }
   async topup(walletId, amount, note = 'เติมเงิน') {
     const db = this.db();
     const w = db.wallets.find(x => x.id === walletId);
@@ -141,14 +142,14 @@ class SupaStore {
     const prods = this.ok(await this.sb.from('nfc_products').select('shop').eq('available', true).in('shop', shops.map(s => s.code)));
     return shops.map(s => ({ ...s, menu_count: prods.filter(p => p.shop === s.code).length }));
   }
-  async claimShop({ code, name, ownerName, ownerDevice }) {
+  async claimShop({ code, name, ownerName, ownerDevice, ownerAvatar = null }) {
     const sb = this.sb;
     let shop = this.ok(await sb.from('nfc_shops').select('*').eq('code', code).maybeSingle());
     if (!shop) {
-      this.ok(await sb.from('nfc_shops').insert({ code, name, owner_name: ownerName, owner_device: ownerDevice }));
+      this.ok(await sb.from('nfc_shops').insert({ code, name, owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar }));
       this.ok(await sb.from('nfc_products').insert(SEED_PRODUCTS.map((p, i) => ({ ...p, shop: code, sort: i }))));
     } else {
-      this.ok(await sb.from('nfc_shops').update({ owner_name: ownerName, owner_device: ownerDevice }).eq('code', code));
+      this.ok(await sb.from('nfc_shops').update({ owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar }).eq('code', code));
     }
     await sb.from('nfc_wallets').upsert({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 }, { onConflict: 'id', ignoreDuplicates: true });
     return this.ok(await sb.from('nfc_shops').select('*').eq('code', code).single());
@@ -174,6 +175,7 @@ class SupaStore {
       .or(`and(role.eq.shop,shop.eq.${this.shop}),and(role.eq.buyer,last_shop.eq.${this.shop})`).order('name'));
   }
   async getWallet(id) { return this.ok(await this.sb.from('nfc_wallets').select('*').eq('id', id).maybeSingle()); }
+  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); }
   async topup(walletId, amount, note = 'เติมเงิน') { this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note })); }
   async placeOrder({ buyerId, buyerName, items, total, status = 'paid' }) {
     return this.ok(await this.sb.rpc('nfc_place_order', {
