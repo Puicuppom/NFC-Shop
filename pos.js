@@ -238,29 +238,35 @@ function closedBanner() {
 function vMenu() {
   const n = cartCount(S.cart);
   return `${closedBanner()}<div class="shophead">${S.shop?.logo ? `<img src="${S.shop.logo}" alt="">` : ''}<h2>${esc(S.shop?.name || '')} ยินดีต้อนรับ 👋</h2></div>${catChips()}
-    ${S.products.length ? `<div class="grid">${visibleProducts().map(p => prodCard(p, S.cart)).join('')}</div>`
+    ${S.products.length ? (isWide()
+        ? `<div class="pos"><div class="grid">${visibleProducts().map(p => prodCard(p, S.cart)).join('')}</div><div class="ticket sidecart">${cartContent(true)}</div></div>`
+        : `<div class="grid">${visibleProducts().map(p => prodCard(p, S.cart)).join('')}</div>`)
       : `<div class="empty"><div class="big">🍽️</div>ร้านยังไม่มีเมนู รอคนขายเพิ่มก่อนนะ</div>`}
-    ${n ? `<div class="cartbar"><div class="grow">🛒 ${n} ชิ้น<br><b>${fmt(cartTotal(S.cart))} ฿</b></div>
+    ${n && !isWide() ? `<div class="cartbar"><div class="grow">🛒 ${n} ชิ้น<br><b>${fmt(cartTotal(S.cart))} ฿</b></div>
       <button class="btn green" data-act="open-cart">ดูตะกร้า & จ่ายเงิน</button></div>` : ''}`;
 }
-function cartSheet() {
+const isWide = () => window.matchMedia('(min-width: 1000px)').matches;
+function cartContent(inline) {
   const lines = Object.entries(S.cart).filter(([, q]) => q > 0);
   const total = cartTotal(S.cart), bal = myWallet()?.balance || 0, after = bal - total;
-  openSheet(`<h2>🛒 ตะกร้าของฉัน</h2>
-    <div class="list">${lines.map(([id, q]) => { const p = product(+id); return `
+  if (inline && !lines.length) return `<b>🛒 ตะกร้าของฉัน</b><p class="muted">แตะเมนูทางซ้ายเพื่อใส่ตะกร้า</p>
+    <div class="row"><span class="grow">👛 เงินใน Wallet</span><b>${fmt(bal)} ฿</b></div>`;
+  return `${inline ? '<b>🛒 ตะกร้าของฉัน</b>' : '<h2>🛒 ตะกร้าของฉัน</h2>'}
+    <div class="list cartlines">${lines.map(([id, q]) => { const p = product(+id); return `
       <div class="item"><div class="thumb">${pic(p)}</div><div class="body"><b>${esc(p.name)}</b><small>${fmt(p.price)} ฿</small></div>
       <div class="stepper"><button data-cart="${id}" data-d="-1">−</button><b>${q}</b><button data-cart="${id}" data-d="1">+</button></div></div>`; }).join('')}</div>
-    <div class="ticket" style="margin-top:12px">
+    <div class="ticket sum" style="margin-top:12px">
       <div class="row"><span class="grow">ยอดรวม</span><b>${fmt(total)} ฿</b></div>
       <div class="row"><span class="grow">👛 เงินใน Wallet</span><span>${fmt(bal)} ฿</span></div>
       <div class="row"><span class="grow">คงเหลือหลังจ่าย</span><b class="${after < 0 ? 'amt-minus' : 'amt-plus'}">${fmt(after)} ฿</b></div>
     </div>
     ${after < 0 ? `<p class="amt-minus">เงินไม่พอ ${S.shop.allow_self_topup ? 'ไปเติมเงินที่แท็บ Wallet ก่อนนะ' : 'ขอให้คนขายเติมเงินให้นะ'}</p>` : ''}
     <div class="row" style="margin-top:12px">
-      <button class="btn ghost" data-act="close">เลือกต่อ</button>
+      ${inline ? '<button class="btn ghost" data-act="clear-cart">ล้าง</button>' : '<button class="btn ghost" data-act="close">เลือกต่อ</button>'}
       <button class="btn green grow" data-act="pay" ${after < 0 || !lines.length || !shopLive(S.shop) ? 'disabled' : ''}>💳 จ่ายด้วย NFC Wallet</button>
-    </div>`);
+    </div>`;
 }
+function cartSheet() { openSheet(cartContent(false)); }
 async function payCart() {
   const items = Object.entries(S.cart).filter(([, q]) => q > 0).map(([id, q]) => {
     const p = product(+id); return { id: p.id, name: p.name, price: p.price, qty: q, emoji: p.emoji };
@@ -291,7 +297,7 @@ function orderCard(o, actions = '') {
 function vMyOrders() {
   const mine = S.orders.filter(o => o.buyer_id === myWalletId());
   if (!mine.length) return `<h2>🧾 ออเดอร์ของฉัน</h2><div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์</div>`;
-  return `<h2>🧾 ออเดอร์ของฉัน</h2><div class="list">${mine.map(o =>
+  return `<h2>🧾 ออเดอร์ของฉัน</h2><div class="list orders-grid">${mine.map(o =>
     orderCard(o, o.status === 'ready' ? `<button class="btn green grow" data-done="${o.id}">✋ ได้รับของแล้ว</button>` : '')).join('')}</div>`;
 }
 function walletCard(w, title) {
@@ -328,12 +334,12 @@ function vIncoming() {
       : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
     <h2>🛎 ออเดอร์ที่ต้องทำ (${paid.length})</h2>
-    ${paid.length ? `<div class="list">${paid.map(o => orderCard(o,
+    ${paid.length ? `<div class="list orders-grid">${paid.map(o => orderCard(o,
       `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก & คืนเงิน</button><button class="btn sm green grow" data-ready="${o.id}">🔔 ทำเสร็จ เรียกลูกค้า</button>`)).join('')}</div>`
       : `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์ใหม่</div>`}
-    ${ready.length ? `<h3>🔔 รอลูกค้ามารับ (${ready.length})</h3><div class="list">${ready.map(o => orderCard(o,
+    ${ready.length ? `<h3>🔔 รอลูกค้ามารับ (${ready.length})</h3><div class="list orders-grid">${ready.map(o => orderCard(o,
       `<button class="btn sm green grow" data-done="${o.id}">✅ ส่งของแล้ว</button>`)).join('')}</div>` : ''}
-    ${doneToday.length ? `<h3>เสร็จแล้ววันนี้</h3><div class="list">${doneToday.map(o => orderCard(o)).join('')}</div>` : ''}`;
+    ${doneToday.length ? `<h3>เสร็จแล้ววันนี้</h3><div class="list orders-grid">${doneToday.map(o => orderCard(o)).join('')}</div>` : ''}`;
 }
 function vPos() {
   const lines = Object.entries(S.posCart).filter(([, q]) => q > 0);
@@ -502,7 +508,9 @@ document.addEventListener('click', async e => {
   }
   if (d.cart) {
     S.cart[d.cart] = Math.max(0, (S.cart[d.cart] || 0) + +d.d); if (!S.cart[d.cart]) delete S.cart[d.cart];
-    sfx.tap(); render(); return Object.keys(S.cart).length ? cartSheet() : closeSheet();
+    sfx.tap(); render();
+    if ($('#overlay').classList.contains('on')) return Object.keys(S.cart).length ? cartSheet() : closeSheet();
+    return;
   }
   if (d.pos) { S.posCart[d.pos] = Math.max(0, (S.posCart[d.pos] || 0) + +d.d); if (!S.posCart[d.pos]) delete S.posCart[d.pos]; sfx.tap(); return render(); }
   if (d.topup) {
@@ -529,6 +537,7 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'clear-cart': S.cart = {}; return render();
     case 'pay': return payCart();
     case 'pos-clear': S.posCart = {}; return render();
     case 'pos-charge': return posCharge();
@@ -548,6 +557,9 @@ document.addEventListener('click', async e => {
   }
 });
 document.addEventListener('change', e => { if (e.target.id === 'pos-payer') { S.posPayer = e.target.value; render(); } });
+
+let resizeT, lastWide = null;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (isWide() !== lastWide) { lastWide = isWide(); render(); } }, 150); });
 
 /* ---------------- auth + boot ---------------- */
 function show(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); }

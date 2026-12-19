@@ -219,3 +219,75 @@ h3 { margin: 16px 0 8px; font-size: 17px; }
 .auth .btn.block { margin-top: 8px; }
 .auth { padding-top: 26px; }
 .auth .avatar-pick.hero:not([hidden]) { margin-top: -90px; }
+
+/* ================= RESPONSIVE: mobile-first, tuned for phone & tablet ================= */
+html, body { height: 100%; }
+.view { height: 100dvh; }
+input, select, textarea { font-size: 16px; }   /* stop iOS zoom on focus */
+main { padding: 12px 12px calc(96px + env(safe-area-inset-bottom)); }
+.pos > *, .grid > * { min-width: 0; }
+.cats { min-width: 0; max-width: 100%; }
+.cartbar { animation: none; bottom: calc(70px + env(safe-area-inset-bottom)); }
+.top { padding-top: calc(8px + env(safe-area-inset-top)); }
+.tabs button { min-height: 54px; }
+.stepper button { width: 36px; height: 36px; }
+
+/* ---- phone ---- */
+@media (max-width: 599px) {
+  .brand b { display: none; }
+  .brand small { font-size: 14px; font-weight: 600; }
+  .chip { padding: 6px 9px; font-size: 13px; }
+  #role-badge { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+  h2 { font-size: 19px; }
+  .grid { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .prod .pic { aspect-ratio: 4 / 3; font-size: 52px; }
+  .prod .info { padding: 6px 9px 8px; }
+  .prod .nm { font-size: 15px; }
+  .pos .grid { grid-template-columns: repeat(3, 1fr); }
+  .pos .prod .pic { aspect-ratio: 1; font-size: 38px; }
+  .pos .prod .nm { font-size: 13px; }
+  .pos .prod .pr { font-size: 15px; }
+  /* POS bill sticks to the bottom so the seller never has to scroll to it */
+  .pos .ticket { position: sticky; bottom: 0; z-index: 2; max-height: 48dvh; overflow-y: auto; box-shadow: 0 -6px 20px rgba(0,0,0,.15); }
+  .wcard .bal { font-size: 36px; }
+  .topups { grid-template-columns: repeat(4, 1fr); }
+  .sheet { max-height: 88dvh; }
+}
+@media (max-width: 359px) { .pos .grid { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---- tablet & up ---- */
+@media (min-width: 600px) {
+  main { padding: 16px 20px calc(100px + env(safe-area-inset-bottom)); }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .prod .pic { aspect-ratio: 1; }
+  .tabs { justify-content: center; }
+  .tabs button { flex: 0 1 160px; font-size: 14px; }
+  .tabs button span { font-size: 26px; }
+  .orders-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; align-items: start; }
+  .cartbar { max-width: 560px; }
+  .stats { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 760px) {
+  .pos { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+  .pos .ticket { position: sticky; top: 0; max-height: calc(100dvh - 190px); overflow-y: auto; }
+  .pos .grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+  .sheet { width: min(600px, 92vw); }
+}
+@media (min-width: 1000px) {
+  .pos { grid-template-columns: minmax(0, 1fr) 340px; }
+  .sidecart .cartlines { max-height: 45dvh; overflow-y: auto; }
+}
+/* landscape phones / short screens: slimmer chrome */
+@media (max-height: 520px) and (orientation: landscape) {
+  .tabs button { min-height: 42px; flex-direction: row; gap: 6px; }
+  .tabs button span { font-size: 18px; }
+  main { padding-bottom: 70px; }
+  .cartbar { bottom: 56px; }
+}
+.brand > div { min-width: 0; overflow: hidden; }
+@media (max-width: 599px) {
+  .pos .ticket { max-height: 40dvh; padding: 10px; }
+  .pos .ticket .total { font-size: 17px; margin-top: 4px; padding-top: 4px; }
+  .pos .ticket .total b { font-size: 22px; }
+  .pos .ticket .field { margin: 4px 0; }
+}
