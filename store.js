@@ -217,9 +217,10 @@ class SupaStore {
 
   async listProducts() { return this.ok(await this.sb.from('nfc_products').select('*').eq('shop', this.shop).order('sort').order('id')); }
   async upsertProduct(p) {
-    const row = { ...p, shop: this.shop };
-    if (p.id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', p.id));
-    else { delete row.id; row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
+    const { id, created_at, ...row } = p;   // id is GENERATED ALWAYS – never send it in an update
+    row.shop = this.shop;
+    if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
+    else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
   }
   async deleteProduct(id) { this.ok(await this.sb.from('nfc_products').delete().eq('id', id)); }
 
@@ -244,8 +245,9 @@ class SupaStore {
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
   async listJobs() { return this.ok(await this.sb.from('nfc_jobs').select('*').eq('shop', this.shop).eq('active', true).order('id')); }
   async upsertJob(j) {
-    if (j.id) this.ok(await this.sb.from('nfc_jobs').update(j).eq('id', j.id));
-    else this.ok(await this.sb.from('nfc_jobs').insert({ ...j, shop: this.shop }));
+    const { id, created_at, ...row } = j;
+    if (id) this.ok(await this.sb.from('nfc_jobs').update(row).eq('id', id));
+    else this.ok(await this.sb.from('nfc_jobs').insert({ ...row, shop: this.shop }));
   }
   async deleteJob(id) { this.ok(await this.sb.from('nfc_jobs').delete().eq('id', id)); }
   async submitJob({ jobId, walletId, buyerName }) { return this.ok(await this.sb.rpc('nfc_submit_job', { p_job: jobId, p_wallet: walletId, p_name: buyerName })); }
