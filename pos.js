@@ -278,13 +278,14 @@ function render() {
   if (isTyping()) { S.deferRender = true; return; }
   S.deferRender = false;
   main.innerHTML = views[S.tab]();
+  if (S.tab === 'menu') setupCarousels();
   for (const [id, val] of Object.entries(S.dirty)) { const el = main.querySelector('#' + id); if (el) el.value = val; }
   main.scrollTop = y;
 }
 S.dirty = {};
-const isTyping = () => { const ae = document.activeElement; return !!ae && $('#main').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.type !== 'checkbox'; };
+const isTyping = () => { const ae = document.activeElement; return !!ae && $('#main').contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox'; };
 const clearDirty = (...ids) => ids.forEach(id => delete S.dirty[id]);
-$('#main').addEventListener('input', e => { if (e.target.id && e.target.type !== 'checkbox') S.dirty[e.target.id] = e.target.value; });
+$('#main').addEventListener('input', e => { if (e.target.id && e.target.type !== 'checkbox' && e.target.tagName !== 'SELECT') S.dirty[e.target.id] = e.target.value; });
 $('#main').addEventListener('focusout', () => setTimeout(() => { if (S.deferRender && !isTyping()) render(); }, 200));
 $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
@@ -299,37 +300,76 @@ function menuGroups() {
   return [...groups].map(([cat, items]) => ({ cat, items: items.sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0)) }))
     .sort((a, b) => (b.items.some(p => p.available) ? 1 : 0) - (a.items.some(p => p.available) ? 1 : 0));   // หมวดที่หมดทั้งหมวดไว้ท้ายสุด
 }
+// ดร็อปดาวน์เลือกหมวด (ค้างด้านบน) → เลื่อนไปที่หมวดนั้น
 function catChips(groups) {
   if (groups.length < 2) return '';
-  return `<div class="cats sticky">${groups.map((g, i) => `<button data-jump="${i}" class="${i === (S.catIdx || 0) ? 'on' : ''}">${esc(g.cat)} <small>${g.items.length}</small></button>`).join('')}</div>`;
+  return `<div class="catbar sticky"><span>📂 หมวด</span>
+    <select id="cat-select" aria-label="เลือกหมวด">${groups.map((g, i) =>
+      `<option value="${i}" ${i === (S.catIdx || 0) ? 'selected' : ''}>${esc(g.cat)} (${g.items.length})</option>`).join('')}</select></div>`;
 }
+// แต่ละหมวดเป็นแถวเลื่อนวนอัตโนมัติ (ซ้าย→ขวา) และปัดดูเองได้
 function groupedMenu(groups) {
-  return groups.map((g, i) => `<section class="catsec" id="cat-${i}">
+  return groups.map((g, i) => {
+    const cards = g.items.map(p => prodCard(p, S.cart)).join('');
+    return `<section class="catsec" id="cat-${i}">
       <h3 class="cathead">${esc(g.cat)} <small>${g.items.filter(p => p.available).length}/${g.items.length} เมนู</small></h3>
-      <div class="grid">${g.items.map(p => prodCard(p, S.cart)).join('')}</div></section>`).join('');
+      <div class="carousel" data-ci="${i}"><div class="track"><div class="set">${cards}</div><div class="set dup" aria-hidden="true">${cards}</div></div></div></section>`;
+  }).join('');
 }
 function jumpToCat(i) {
   const main = $('#main'), sec = $('#cat-' + i); if (!sec) return;
-  const chips = main.querySelector('.cats.sticky');
+  const bar = main.querySelector('.catbar');
   S.catIdx = i; S.jumping = Date.now();
-  const top = main.scrollTop + sec.getBoundingClientRect().top - main.getBoundingClientRect().top - (chips?.offsetHeight || 0) + 4;
+  const top = main.scrollTop + sec.getBoundingClientRect().top - main.getBoundingClientRect().top - (bar?.offsetHeight || 0) + 4;
   main.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-  markChip(i);
 }
-function markChip(i) {
-  document.querySelectorAll('.cats.sticky [data-jump]').forEach(b => b.classList.toggle('on', +b.dataset.jump === i));
-  // เลื่อนแถบหมวดแนวนอนให้ปุ่มที่เลือกอยู่กลาง (ไม่ใช้ scrollIntoView เพราะจะไปเลื่อนทั้งหน้า)
-  const bar = document.querySelector('.cats.sticky'), btn = bar?.querySelector(`[data-jump="${i}"]`);
-  if (bar && btn) bar.scrollTo({ left: btn.offsetLeft - bar.clientWidth / 2 + btn.offsetWidth / 2, behavior: 'smooth' });
-}
-// เลื่อนดูเมนูแล้วปุ่มหมวดด้านบนเปลี่ยนตาม
+document.addEventListener('change', e => { if (e.target.id === 'cat-select') { jumpToCat(+e.target.value); e.target.blur(); } });
+// เลื่อนดูเมนูแล้วดร็อปดาวน์เปลี่ยนตามหมวดที่กำลังดู
 $('#main').addEventListener('scroll', () => {
-  if (S.tab !== 'menu' || Date.now() - (S.jumping || 0) < 700) return;
-  const main = $('#main'), chips = main.querySelector('.cats.sticky'); if (!chips) return;
-  const secs = [...main.querySelectorAll('.catsec')], line = chips.getBoundingClientRect().bottom + 20;
-  let cur = 0; secs.forEach((sec, i) => { if (sec.getBoundingClientRect().top <= line) cur = i; });
-  if (cur !== S.catIdx) { S.catIdx = cur; markChip(cur); }
+  if (S.tab !== 'menu' || Date.now() - (S.jumping || 0) < 800) return;
+  const main = $('#main'), bar = main.querySelector('.catbar'); if (!bar) return;
+  const line = bar.getBoundingClientRect().bottom + 20;
+  let cur = 0; main.querySelectorAll('.catsec').forEach((sec, i) => { if (sec.getBoundingClientRect().top <= line) cur = i; });
+  if (cur !== S.catIdx) { S.catIdx = cur; const sel = $('#cat-select'); if (sel) sel.value = cur; }
 }, { passive: true });
+
+/* ---- carousel: เลื่อนวนเอง, ปัด/ลากดูเองได้, ปล่อยมือ 3 วิแล้ววนต่อ ---- */
+const CAR_SPEED = 28;            // px ต่อวินาที
+const CAR_RESUME_MS = 3000;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+S.carPos = {};
+function setupCarousels() {
+  document.querySelectorAll('#main .carousel').forEach(el => {
+    const set = el.querySelector('.set'), dup = el.querySelector('.dup');
+    el._half = set.offsetWidth + parseFloat(getComputedStyle(el.querySelector('.track')).columnGap || 0);
+    if (set.offsetWidth <= el.clientWidth + 4) { dup.remove(); el.classList.add('static'); return; }   // พอดีจอแล้ว ไม่ต้องวน
+    el._pos = Math.min(S.carPos[el.dataset.ci] ?? el._half - 1, el._half - 1);   // เริ่มจากชุดที่ 2 เพื่อให้ไหลไปทางขวาได้ทันที
+    el._auto = true; el.scrollLeft = el._pos;   // ตั้งตำแหน่งเอง ไม่นับเป็นการปัดของผู้ใช้
+    const hold = () => { el._pauseUntil = Date.now() + CAR_RESUME_MS; };
+    ['pointerdown', 'touchstart', 'wheel'].forEach(ev => el.addEventListener(ev, hold, { passive: true }));
+    el.addEventListener('scroll', () => {
+      if (el._auto) { el._auto = false; return; }
+      hold();
+      if (el.scrollLeft >= el._half) el.scrollLeft -= el._half;        // ปัดไปทางขวาจนสุด → วนกลับ
+      else if (el.scrollLeft <= 0) el.scrollLeft += el._half;          // ปัดย้อนจนสุด → วนกลับ
+      el._pos = el.scrollLeft; S.carPos[el.dataset.ci] = el._pos;
+    }, { passive: true });
+  });
+}
+let carLast = 0;
+function carTick(t) {
+  const dt = Math.min(0.05, (t - (carLast || t)) / 1000); carLast = t;
+  if (!reduceMotion && S.tab === 'menu') {
+    const now = Date.now();
+    document.querySelectorAll('#main .carousel:not(.static)').forEach(el => {
+      if ((el._pauseUntil || 0) > now || !el._half) return;
+      el._pos = (el._pos - CAR_SPEED * dt + el._half) % el._half;   // เมนูไหลจากซ้ายไปขวา
+      el._auto = true; el.scrollLeft = el._pos; S.carPos[el.dataset.ci] = el._pos;
+    });
+  }
+  requestAnimationFrame(carTick);
+}
+requestAnimationFrame(carTick);
 const visibleProducts = () => S.products.filter(p => S.cat === 'ทั้งหมด' || (p.category || 'ทั่วไป') === S.cat)
   .sort((a, b) => (b.available ? 1 : 0) - (a.available ? 1 : 0));
 function prodCard(p, cart) {
@@ -675,7 +715,6 @@ document.addEventListener('click', async e => {
   const d = t.dataset;
 
   if (d.shop) { await enterShop(d.shop); return; }
-  if (d.jump !== undefined) return jumpToCat(+d.jump);
   if (d.add) {
     const p = product(+d.add);
     if (!p?.available) return toast('เมนูนี้หมดแล้ว 😢');
