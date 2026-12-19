@@ -23,6 +23,7 @@
       <label class="field"><span>รหัสผ่าน</span><input id="auth-pass" type="password" autocomplete="current-password" required /></label>
       <button class="btn block" type="submit" id="auth-btn">🔐 เข้าสู่ระบบ</button>
       <p class="muted" id="auth-msg" style="font-size:13px;min-height:18px"></p>
+      <div class="ver" data-ver></div>
     </form>
   </section>
 
@@ -42,6 +43,7 @@
       </div>
       <a class="game-link" href="game.html">🎮 มินิเกมเปิดร้าน NFC</a>
       <div class="mode" id="mode-line"></div>
+      <div class="ver" data-ver></div>
       <button class="linkbtn" id="btn-logout" hidden>🚪 ออกจากระบบ</button>
     </div>
   </section>
@@ -63,6 +65,7 @@
   <div class="toast" id="toast"></div>
   <input type="file" id="file-pick" accept="image/*" hidden />
 
+  <script src="version.js"></script>
   <script src="config.js"></script>
   <script type="module" src="pos.js"></script>
 </body>

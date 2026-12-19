@@ -6,6 +6,9 @@ const fmt = n => Number(n || 0).toLocaleString('th-TH');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const timeStr = iso => new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
 const dateStr = iso => new Date(iso).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ' ' + timeStr(iso);
+const V = window.NFC_VERSION || { version: '?', date: '' };
+const verText = () => `NFC v${V.version}${V.date ? ' · ' + new Date(V.date + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}`;
+document.querySelectorAll('[data-ver]').forEach(el => (el.textContent = verText()));
 const isToday = iso => new Date(iso).toDateString() === new Date().toDateString();
 
 const deviceId = (() => {
@@ -397,7 +400,8 @@ function vWallet() {
         return `<button class="job ${pending ? 'sent' : ''}" data-job="${j.id}"><span class="emo">${esc(j.emoji || '💪')}</span><b>${esc(j.title)}</b><span class="reward">${pending ? '⏳ รอตรวจ' : '+' + fmt(j.reward) + ' ฿'}</span></button>`; }).join('')}</div>`
       : '<p class="muted">ร้านนี้ยังไม่มีงานให้ทำ</p>'}
     ${myTopups().length ? `<div class="list" style="margin-top:10px">${myTopups().slice(0, 5).map(topupRow).join('')}</div>` : ''}
-    <h3>ประวัติ</h3>${txnList()}`;
+    <h3>ประวัติ</h3>${txnList()}
+    <p class="ver">${verText()}</p>`;
 }
 
 /* ================= SELLER ================= */
@@ -567,6 +571,7 @@ function vShopInfo() {
       <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00 น.) · หาเงินเพิ่มได้ด้วยการทำงานแลกเงิน</p>
       <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
       <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
+      <p class="ver">${verText()}</p>
     </div>
     <h3>ประวัติลิ้นชัก</h3>${txnList()}`;
 }
