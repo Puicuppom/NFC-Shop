@@ -383,6 +383,7 @@ function vIncoming() {
       ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
       : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
+    ${!S.products.length ? `<div class="banner closed"><div class="grow"><b>🍽 ร้านยังไม่มีเมนู</b><br><small>เพิ่มเมนูก่อน ลูกค้าถึงจะสั่งได้</small></div><button class="btn sm" data-act="go-manage">+ เพิ่มเมนู</button></div>` : ''}
     ${pendingTopups().length ? `<h3>💰 คำขอเติมเงิน (${pendingTopups().length})</h3><div class="list orders-grid">${pendingTopups().map(t => topupRow(t, true)).join('')}</div>` : ''}
     ${billing.length ? `<h3>🧾 ลูกค้าเรียกเก็บเงิน (${billing.length})</h3><div class="list orders-grid">${billing.map(o => orderCard(o,
       `<button class="btn green grow" data-confirm="${o.id}">✅ ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)).join('')}</div>` : ''}
@@ -560,6 +561,7 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'go-manage': S.tab = 'manage'; $('#main').scrollTop = 0; return render();
     case 'clear-cart': S.cart = {}; return render();
     case 'pay': return payCart();
     case 'new-prod': return productSheet(null);

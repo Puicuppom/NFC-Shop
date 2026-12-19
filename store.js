@@ -39,7 +39,6 @@ class LocalStore {
     const db = this.db();
     if (!db.shops[code]) {
       db.shops[code] = { code, name, allow_self_topup: true, start_balance: 500, is_open: false, last_seen: null };
-      SEED_PRODUCTS.forEach((p, i) => db.products.push({ id: this.id(db), shop: code, available: true, image: null, sort: i, ...p }));
       db.wallets.push({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 });
     }
     Object.assign(db.shops[code], { owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar });
@@ -171,7 +170,6 @@ class SupaStore {
     let shop = this.ok(await sb.from('nfc_shops').select('*').eq('code', code).maybeSingle());
     if (!shop) {
       this.ok(await sb.from('nfc_shops').insert({ code, name, owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar }));
-      this.ok(await sb.from('nfc_products').insert(SEED_PRODUCTS.map((p, i) => ({ ...p, shop: code, sort: i }))));
     } else {
       this.ok(await sb.from('nfc_shops').update({ owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar }).eq('code', code));
     }
