@@ -781,4 +781,28 @@ async function boot() {
   }
   afterAuth();
 }
+/* ---------------- ปุ่มย้อนกลับ (ปัดขอบจอ Android) ----------------
+   วาง "จุดกัน" ไว้บนประวัติเสมอ: กดย้อนกลับ → ทำทีละขั้นในแอป (ปิดหน้าต่าง → กลับแท็บหลัก → ออกจากร้าน)
+   ถ้าอยู่หน้าแรกสุดแล้ว ต้องกดซ้ำภายใน 2 วินาทีถึงจะออกจากแอป */
+let lastBackAt = 0, exiting = false;
+const pushGuard = () => { try { history.pushState({ nfc: 'guard' }, ''); } catch {} };
+function handleBack() {
+  if ($('#overlay').classList.contains('on')) { closeSheet(); return true; }
+  if ($('#help-overlay')?.classList.contains('show')) { $('#help-overlay').classList.remove('show'); return true; }
+  if ($('#v-login').classList.contains('on') && S.store && S.me.role) { show('v-app'); render(); return true; }  // หน้าโปรไฟล์ → กลับเข้าแอป
+  if (!$('#v-app').classList.contains('on')) return false;
+  const home = S.me.role === 'seller' ? 'incoming' : 'menu';
+  if (inShop() && S.tab && S.tab !== home) { S.tab = home; S.dirty = {}; $('#main').scrollTop = 0; render(); return true; }
+  if (S.me.role === 'buyer' && S.me.shop) { $('#btn-shops').click(); return true; }  // ในร้าน → กลับไปหน้าเลือกร้าน
+  return false;
+}
+window.addEventListener('popstate', () => {
+  if (exiting) return;
+  if (handleBack()) { pushGuard(); return; }
+  if (Date.now() - lastBackAt < 2000) { exiting = true; history.back(); return; }
+  lastBackAt = Date.now(); toast('กดย้อนกลับอีกครั้งเพื่อออกจากแอป'); pushGuard();
+});
+try { history.replaceState({ nfc: 'root' }, ''); } catch {}
+pushGuard();
+
 boot();
