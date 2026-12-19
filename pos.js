@@ -363,6 +363,20 @@ function topupRow(t, seller) {
       ? `<div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-deny="${t.id}">ยังไม่เสร็จ</button><button class="btn sm green" data-approve="${t.id}">✅ จ่าย ${fmt(t.amount)} ฿</button></div>`
       : `<span class="status ${t.status}">${TOPUP_STATUS[t.status]}</span>`}</div>`;
 }
+const JOB_EMOJIS = ['💪', '🧸', '🌱', '🍽️', '👕', '🛏️', '📚', '🧹', '🗑️', '🐶', '🛒', '🚿', '✏️', '🎹', '🦷', '🥦'];
+function editJobSheet(j) {
+  S.editJob = { ...j };
+  openSheet(`<h2>✏️ แก้ไขงาน</h2>
+    <div class="jobhero"><span id="ej-emo">${esc(j.emoji || '💪')}</span></div>
+    <div class="emojis">${JOB_EMOJIS.map(e => `<button data-jemoji="${e}">${e}</button>`).join('')}</div>
+    <label class="field"><span>ชื่องาน</span><input id="ej-title" maxlength="40" value="${esc(j.title)}" /></label>
+    <label class="field"><span>ค่าตอบแทน (บาท)</span><input id="ej-reward" type="number" min="1" max="5000" inputmode="numeric" value="${j.reward}" /></label>
+    <p class="muted" style="font-size:13px">งานที่ลูกค้าส่งตรวจไว้แล้ว ยังได้ค่าตอบแทนตามราคาเดิม</p>
+    <div class="row" style="margin-top:10px">
+      <button class="btn ghost" data-deljob="${j.id}">🗑 ลบ</button>
+      <button class="btn ghost" data-act="close">ยกเลิก</button>
+      <button class="btn green grow" data-act="save-job">💾 บันทึก</button></div>`);
+}
 function jobSheet(j) {
   const pending = myTopups().some(t => t.job_id === j.id && t.status === 'pending');
   openSheet(`<div class="jobhero"><span>${esc(j.emoji || '💪')}</span><h2>${esc(j.title)}</h2><div class="reward">ค่าจ้าง ${fmt(j.reward)} ฿</div></div>
@@ -535,7 +549,7 @@ function vShopInfo() {
     <h3>💪 งานให้ลูกค้าทำแลกเงิน</h3>
     ${(S.jobs || []).length ? `<div class="list">${S.jobs.map(j => `<div class="item"><div class="thumb">${esc(j.emoji || '💪')}</div>
       <div class="body"><b>${esc(j.title)}</b><small>ค่าจ้าง ${fmt(j.reward)} ฿</small></div>
-      <button class="btn sm ghost" data-deljob="${j.id}">🗑</button></div>`).join('')}</div>` : '<p class="muted">ยังไม่มีงาน เพิ่มงานด้านล่างได้เลย</p>'}
+      <button class="btn sm" data-editjob="${j.id}">แก้ไข</button></div>`).join('')}</div>` : '<p class="muted">ยังไม่มีงาน เพิ่มงานด้านล่างได้เลย</p>'}
     <div class="ticket" style="margin-top:8px">
       <small class="muted">แตะเพื่อเพิ่มงานตัวอย่าง</small>
       <div class="chips">${JOB_IDEAS.filter(([, t]) => !(S.jobs || []).some(j => j.title === t)).map(([e, t, r]) => `<button class="chip-btn" data-idea="${esc(e)}|${esc(t)}|${r}">${e} ${esc(t)} · ${r}฿</button>`).join('')}</div>
@@ -586,7 +600,9 @@ document.addEventListener('click', async e => {
     } catch (err) { toast(String(err.message).includes('ALREADY_SENT') ? 'ส่งงานนี้ไปแล้ว รอตรวจอยู่' : errMsg(err), 'bad'); } return;
   }
   if (d.idea) { const [emoji, title, reward] = d.idea.split('|'); await S.store.upsertJob({ emoji, title, reward: +reward }); toast('เพิ่มงานแล้ว'); return refresh(); }
-  if (d.deljob) { if (!confirm('ลบงานนี้?')) return; await S.store.deleteJob(+d.deljob); return refresh(); }
+  if (d.deljob) { if (!confirm('ลบงานนี้?')) return; await S.store.deleteJob(+d.deljob); closeSheet(); toast('ลบงานแล้ว'); return refresh(); }
+  if (d.editjob) return editJobSheet(S.jobs.find(j => j.id === +d.editjob));
+  if (d.jemoji && S.editJob) { S.editJob.emoji = d.jemoji; $('#ej-emo').textContent = d.jemoji; return; }
   if (d.approve || d.deny) {
     try { await S.store.decideTopup(+(d.approve || d.deny), !!d.approve); if (d.approve) { sfx.ching(); toast('✅ จ่ายค่าจ้างแล้ว เงินเข้า Wallet ลูกค้า', 'good'); } else toast('ส่งกลับให้ทำใหม่แล้ว'); await refresh(); }
     catch (err) { toast(errMsg(err), 'bad'); } return;
@@ -612,6 +628,13 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'save-job': {
+      const title = $('#ej-title').value.trim(), reward = Math.round(+$('#ej-reward').value || 0);
+      if (!title) { shake($('#ej-title')); return toast('ใส่ชื่องานก่อนนะ'); }
+      if (reward <= 0 || reward > 5000) { shake($('#ej-reward')); return toast('ค่าตอบแทน 1–5,000 บาท'); }
+      try { await S.store.upsertJob({ id: S.editJob.id, title, reward, emoji: S.editJob.emoji || '💪' }); closeSheet(); toast('บันทึกงานแล้ว ✅', 'good'); await refresh(); }
+      catch (err) { toast(errMsg(err), 'bad'); } return;
+    }
     case 'add-job': {
       const title = $('#job-title').value.trim(), reward = Math.round(+$('#job-reward').value || 0);
       if (!title) { shake($('#job-title')); return toast('ใส่ชื่องานก่อนนะ'); }
