@@ -92,17 +92,23 @@ document.querySelectorAll('.role').forEach(b => b.onclick = () => {
 });
 const saveMe = () => localStorage.setItem('nfc_me', JSON.stringify(S.me));
 // แตะปุ่มบทบาทมุมขวาบน = สลับ คนขาย ⇄ คนซื้อ ทันที (ร้านที่เปิดอยู่ยังเปิดต่อ)
-$('#btn-switch').onclick = async () => {
-  if (S.switching) return; S.switching = true;
+$('#btn-switch').onclick = async ev => {
+  const btn = $('#btn-switch');
+  if (S.switching || Date.now() < (S.switchCool || 0)) return;          // กันกดซ้ำระหว่าง/หลังสลับ
+  const picked = ev?.target?.closest?.('[data-r]')?.dataset.r;
+  if (picked && picked === S.me.role) return;                            // กดฝั่งที่เลือกอยู่แล้ว → ไม่ทำอะไร
+  S.switching = true; btn.disabled = true; btn.classList.add('busy');
   try {
     if (S.me.role === 'seller') S.myShopOpen = shopLive(S.shop);
     const to = S.me.role === 'seller' ? 'buyer' : 'seller';
+    document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === to));
     S.me = { ...S.me, role: to, shop: to === 'seller' ? mySellerShop() : null };
     saveMe(); S.cart = {};
     await enter();
     sfx.tap();
     toast(to === 'seller' ? '🧑‍🍳 สลับเป็นคนขายแล้ว' : `🧒 สลับเป็นคนซื้อแล้ว${S.myShopOpen ? ' · ร้านของเรายังเปิดอยู่' : ''}`, 'good');
-  } finally { S.switching = false; }
+  } catch (e) { toast(errMsg(e), 'bad'); }
+  finally { S.switching = false; S.switchCool = Date.now() + 1200; btn.disabled = false; btn.classList.remove('busy'); }
 };
 const openProfile = () => { $('#v-app').classList.remove('on'); $('#v-login').classList.add('on'); };
 $('#btn-shops').onclick = () => { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; refresh(); };
