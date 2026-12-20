@@ -372,3 +372,74 @@ main .linkbtn { display: block; margin: 16px auto 0; }
 .hours input[type=time] { font-weight: 700; }
 .openpill small { font-weight: 400; font-size: 11px; }
 .openpill { text-align: center; }
+
+/* ================= compact UI (v1.29) ================= */
+main { padding-top: 10px; }
+h4 { margin: 14px 0 6px; font-size: 16px; display: flex; align-items: center; gap: 6px; }
+h4 .count { background: var(--red); color: #fff; border-radius: 10px; font-size: 12px; padding: 0 7px; }
+.center { text-align: center; }
+.empty { padding: 22px 10px; }
+.empty .big { font-size: 44px; }
+
+/* one-line status strips */
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-radius: 14px; padding: 8px 10px 8px 14px; margin-bottom: 8px; background: #fff; box-shadow: 0 3px 0 var(--sand); font-weight: 600; width: 100%; border: 0; text-align: left; font-size: 15px; }
+.strip small { font-weight: 400; color: var(--muted); }
+.strip.on { background: #e3f6ea; color: #1e6b3e; box-shadow: 0 3px 0 #b8e4c8; }
+.strip.off { background: #fdeaea; color: var(--red-d); box-shadow: 0 3px 0 #f3c3c3; }
+.strip.warn { background: #fff3cd; color: #8a6200; box-shadow: 0 3px 0 #f1dc9a; }
+.strip.info { background: #e8efff; color: var(--blue); box-shadow: 0 3px 0 #c6d5f7; }
+
+/* compact order cards */
+.order { padding: 9px 11px; border-left-width: 5px; }
+.order .head { align-items: center; }
+.order .head b { font-size: 15px; }
+.order .buyer small { font-size: 12px; }
+.order .avatar.sm { width: 26px; height: 26px; font-size: 15px; }
+.items-line { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; margin-top: 4px; font-size: 14px; }
+.items-line span { color: #5b4337; flex: 1; min-width: 0; }
+.items-line b { white-space: nowrap; font-size: 16px; }
+.order .acts { margin-top: 7px; flex-wrap: nowrap; }
+.status { font-size: 12px; padding: 1px 8px; }
+.orders-grid { gap: 8px; }
+
+/* folded history */
+.fold { margin-top: 12px; }
+.fold summary { cursor: pointer; font-weight: 600; color: var(--muted); padding: 8px 4px; list-style: none; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::before { content: '▸ '; }
+.fold[open] summary::before { content: '▾ '; }
+
+/* wallet card (buyer "ฉัน") */
+.wcard { padding: 14px 16px; }
+.wcard .who.big { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 15px; }
+.wcard .who.big small { opacity: .85; font-size: 12px; }
+.wcard .bal { font-size: 36px; }
+.daily-chip { display: inline-block; margin-top: 6px; background: rgba(255,255,255,.2); border-radius: 12px; padding: 3px 10px; font-size: 12px; }
+.wcard.slim { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; margin-top: 8px; }
+.wcard.slim .bal { font-size: 30px; }
+.wcard.slim .btn { position: relative; z-index: 1; }
+.txns .item { padding: 7px 10px; }
+.txns .thumb { width: 38px; height: 38px; font-size: 20px; }
+
+/* shop hub */
+.hero { display: flex; align-items: center; gap: 12px; }
+.hero img { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; box-shadow: 0 2px 8px rgba(0,0,0,.2); background: #fff; }
+.hero b { display: block; font-size: 18px; line-height: 1.2; }
+.hero small { color: var(--muted); }
+.stats.mini { grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.stats.mini .stat { padding: 8px 10px; }
+.stats.mini .stat b { font-size: 18px; }
+.stats.mini .stat b.sm { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+@media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+.tile { border: 0; background: #fff; border-radius: 16px; padding: 10px 12px; box-shadow: 0 3px 0 var(--sand); display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; text-align: left; }
+.tile:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--sand); }
+.tile .ico { grid-row: span 2; font-size: 26px; }
+.tile b { font-size: 15px; }
+.tile small { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* jobs */
+.job-row { width: 100%; border: 0; text-align: left; }
+.jobs { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.job { padding: 10px 6px; }
+.job .emo { font-size: 34px; }

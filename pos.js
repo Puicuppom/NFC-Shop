@@ -249,8 +249,8 @@ function notifyChanges() {
 
 /* ---------------- render shell ---------------- */
 const TABS = {
-  buyer: [['menu', '🍗', 'เมนู'], ['myorders', '🧾', 'ออเดอร์'], ['wallet', '👛', 'Wallet']],
-  seller: [['incoming', '🛎', 'ออเดอร์'], ['manage', '🍽', 'จัดการเมนู'], ['shopinfo', '💰', 'ร้าน&ลูกค้า']],
+  buyer: [['menu', '🍗', 'เมนู'], ['myorders', '🧾', 'ออเดอร์'], ['jobs', '💪', 'งาน'], ['wallet', '👛', 'ฉัน']],
+  seller: [['incoming', '🛎', 'ออเดอร์'], ['manage', '🍽', 'เมนู'], ['jobs', '💪', 'งาน'], ['shopinfo', '🏪', 'ร้าน']],
 };
 function render() {
   if (!S.me.role || (inShop() && !S.tab)) return;
@@ -266,15 +266,17 @@ function render() {
   $('#shop-name').textContent = (shopLive(S.shop) ? '🟢 ' : '🔴 ') + (S.shop?.name || '');
   $('#brand-logo').src = S.shop?.logo || 'assets/favicon.png';
   $('#wallet-bal').textContent = fmt(myWallet()?.balance) + ' ฿';
-  const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length + pendingTopups().length;
+  const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
+  const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
   const myReady = S.orders.filter(o => o.buyer_id === myWalletId() && o.status === 'served').length;
   $('#tabs').innerHTML = TABS[S.me.role].map(([id, emo, label]) => {
-    const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : 0;
+    const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : (id === 'jobs' && jobsDot) ? jobsDot : 0;
     return `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${emo}</span>${label}${dot ? `<i class="dot">${dot}</i>` : ''}</button>`;
   }).join('');
-  const badge = S.me.role === 'seller' ? pending : myReady;
+  const badge = S.me.role === 'seller' ? pending + jobsDot : myReady;
   document.title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง');
-  const views = { menu: vMenu, myorders: vMyOrders, wallet: vWallet, incoming: vIncoming, manage: vManage, shopinfo: vShopInfo };
+  if (!TABS[S.me.role].some(t => t[0] === S.tab)) S.tab = TABS[S.me.role][0][0];
+  const views = { menu: vMenu, myorders: vMyOrders, wallet: vWallet, jobs: S.me.role === 'seller' ? vJobsSeller : vJobsBuyer, incoming: vIncoming, manage: vManage, shopinfo: vShopInfo };
   const main = $('#main'), y = main.scrollTop;
   // กำลังพิมพ์อยู่ → ยังไม่วาดหน้าใหม่ (ไม่งั้นข้อความ/คีย์บอร์ดหาย) รอพิมพ์เสร็จค่อยวาด
   if (isTyping()) { S.deferRender = true; return; }
@@ -401,7 +403,7 @@ function vMenu() {
   const n = cartCount(S.cart);
   const groups = menuGroups();
   if ((S.catIdx || 0) >= groups.length) S.catIdx = 0;
-  return `${closedBanner()}<div class="shophead">${S.shop?.logo ? `<img src="${S.shop.logo}" alt="">` : ''}<h2>${esc(S.shop?.name || '')} ยินดีต้อนรับ 👋</h2></div>${catChips(groups)}
+  return `${closedBanner()}${catChips(groups)}
     ${S.products.length ? (isWide()
         ? `<div class="pos"><div>${groupedMenu(groups)}</div><div class="ticket sidecart">${cartContent(true)}</div></div>`
         : groupedMenu(groups))
@@ -456,31 +458,34 @@ function receipt(oid, items, total, note) {
     <button class="btn block" style="margin-top:12px" data-act="close">ตกลง</button>`;
 }
 function orderCard(o, actions = '') {
-  return `<div class="order ${o.status} ${(o.status === 'served' && S.me.role === 'buyer') || (o.status === 'billing' && S.me.role === 'seller') ? 'pulse' : ''}">
-    <div class="head"><div class="buyer">${o.buyer_id ? `<span class="avatar sm">${avatarHtml(buyerAvatar(o.buyer_id), '🧒')}</span>` : '<span class="avatar sm"><span>💵</span></span>'}<b>#${o.id} · ${esc(o.buyer_name)}</b></div><span class="status ${o.status}">${STATUS[o.status]}</span></div>
-    <ul>${o.items.map(i => `<li>${esc(i.emoji || '')} ${esc(i.name)} ×${i.qty}</li>`).join('')}</ul>
-    <div class="row"><small class="muted grow">${dateStr(o.created_at)}</small><b>${fmt(o.total)} ฿</b></div>
-    ${actions ? `<div class="row" style="margin-top:8px">${actions}</div>` : ''}</div>`;
+  const hot = (o.status === 'served' && S.me.role === 'buyer') || (o.status === 'billing' && S.me.role === 'seller');
+  return `<div class="order ${o.status} ${hot ? 'pulse' : ''}">
+    <div class="head"><div class="buyer">${o.buyer_id ? `<span class="avatar sm">${avatarHtml(buyerAvatar(o.buyer_id), '🧒')}</span>` : '<span class="avatar sm"><span>💵</span></span>'}
+      <b>#${o.id} ${esc(o.buyer_name)}</b><small class="muted">${timeStr(o.created_at)}</small></div><span class="status ${o.status}">${STATUS[o.status]}</span></div>
+    <div class="items-line"><span>${o.items.map(i => `${esc(i.emoji || '')}${esc(i.name)}×${i.qty}`).join(' · ')}</span><b>${fmt(o.total)} ฿</b></div>
+    ${actions ? `<div class="row acts">${actions}</div>` : ''}</div>`;
 }
+const foldList = (title, list) => list.length ? `<details class="fold"><summary>${title} (${list.length})</summary><div class="list orders-grid">${list.map(o => orderCard(o)).join('')}</div></details>` : '';
 function vMyOrders() {
   const mine = S.orders.filter(o => o.buyer_id === myWalletId());
-  if (!mine.length) return `<h2>🧾 ออเดอร์ของฉัน</h2><div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์</div>`;
-  const unpaid = myUnpaid();
-  const act = o => o.status === 'served' ? `<button class="btn blue grow" data-bill="${o.id}">🧾 เรียกเก็บเงิน ${fmt(o.total)} ฿</button>`
-    : o.status === 'ordered' ? `<small class="muted grow">คนขายกำลังทำอาหาร…</small>`
+  if (!mine.length) return `${notifyBanner()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์<br><small>ไปเลือกของที่แท็บ 🍗 เมนู ได้เลย</small></div>`;
+  const unpaid = myUnpaid(), active = mine.filter(o => UNPAID.includes(o.status)), done = mine.filter(o => !UNPAID.includes(o.status));
+  const act = o => o.status === 'served' ? `<button class="btn sm blue grow" data-bill="${o.id}">🧾 เรียกเก็บเงิน ${fmt(o.total)} ฿</button>`
+    : o.status === 'ordered' ? `<small class="muted grow">🍳 คนขายกำลังทำ…</small>`
     : o.status === 'billing' ? `<small class="muted grow">⏳ รอคนขายยืนยันรับเงิน</small>` : '';
-  return `${notifyBanner()}<h2>🧾 ออเดอร์ของฉัน</h2>
-    ${unpaid ? `<div class="banner idle-bill"><b>ยอดที่ยังไม่ได้จ่าย ${fmt(unpaid)} ฿</b> <small class="muted">· 👛 ${fmt(myWallet()?.balance)} ฿</small></div>` : ''}
-    <div class="list orders-grid">${mine.map(o => orderCard(o, act(o))).join('')}</div>`;
+  return `${notifyBanner()}
+    ${unpaid ? `<div class="strip"><span>ยังไม่ได้จ่าย <b>${fmt(unpaid)} ฿</b></span><small class="muted">👛 ${fmt(myWallet()?.balance)} ฿</small></div>` : ''}
+    ${active.length ? `<div class="list orders-grid">${active.map(o => orderCard(o, act(o))).join('')}</div>` : '<p class="muted center">ไม่มีออเดอร์ค้าง 👍</p>'}
+    ${foldList('ประวัติออเดอร์', done)}`;
 }
 function walletCard(w, title) {
   return `<div class="wcard"><div class="lbl">${title}</div><div class="bal">${fmt(w?.balance)} ฿</div>
     <div class="who"><img src="${(w?.role === 'buyer' ? w?.avatar : S.shop?.logo) || 'assets/favicon.png'}" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
 }
-function txnList() {
-  if (!S.txns.length) return '<div class="empty">ยังไม่มีรายการ</div>';
+function txnList(limit) {
+  if (!S.txns.length) return '<p class="muted center">ยังไม่มีรายการ</p>';
   const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸', daily: '🎁', job: '💪' };
-  return `<div class="list">${S.txns.map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
+  return `<div class="list txns">${S.txns.slice(0, limit || 100).map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
 }
@@ -499,14 +504,15 @@ function topupRow(t, seller) {
 const JOB_EMOJIS = ['💪', '🧸', '🌱', '🍽️', '👕', '🛏️', '📚', '🧹', '🗑️', '🐶', '🛒', '🚿', '✏️', '🎹', '🦷', '🥦'];
 function editJobSheet(j) {
   S.editJob = { ...j };
-  openSheet(`<h2>✏️ แก้ไขงาน</h2>
+  const ideas = j.id ? '' : `<small class="muted">หรือแตะงานตัวอย่าง</small><div class="chips" style="margin-bottom:8px">${JOB_IDEAS.filter(([, t]) => !(S.jobs || []).some(x => x.title === t)).map(([e, t, r]) => `<button class="chip-btn" data-idea="${esc(e)}|${esc(t)}|${r}">${e} ${esc(t)} · ${r}฿</button>`).join('')}</div>`;
+  openSheet(`<h2>${j.id ? '✏️ แก้ไขงาน' : '➕ เพิ่มงาน'}</h2>${ideas}
     <div class="jobhero"><span id="ej-emo">${esc(j.emoji || '💪')}</span></div>
     <div class="emojis">${JOB_EMOJIS.map(e => `<button data-jemoji="${e}">${e}</button>`).join('')}</div>
-    <label class="field"><span>ชื่องาน</span><input id="ej-title" maxlength="40" value="${esc(j.title)}" /></label>
-    <label class="field"><span>ค่าตอบแทน (บาท)</span><input id="ej-reward" type="number" min="1" max="5000" inputmode="numeric" value="${j.reward}" /></label>
-    <p class="muted" style="font-size:13px">งานที่ลูกค้าส่งตรวจไว้แล้ว ยังได้ค่าตอบแทนตามราคาเดิม</p>
+    <label class="field"><span>ชื่องาน</span><input id="ej-title" maxlength="40" value="${esc(j.title || '')}" placeholder="เช่น ช่วยหิ้วของ" /></label>
+    <label class="field"><span>ค่าตอบแทน (บาท)</span><input id="ej-reward" type="number" min="1" max="5000" inputmode="numeric" value="${j.reward || ''}" /></label>
+    ${j.id ? '<p class="muted" style="font-size:13px">งานที่ลูกค้าส่งตรวจไว้แล้ว ยังได้ค่าตอบแทนตามราคาเดิม</p>' : ''}
     <div class="row" style="margin-top:10px">
-      <button class="btn ghost" data-deljob="${j.id}">🗑 ลบ</button>
+      ${j.id ? `<button class="btn ghost" data-deljob="${j.id}">🗑 ลบ</button>` : ''}
       <button class="btn ghost" data-act="close">ยกเลิก</button>
       <button class="btn green grow" data-act="save-job">💾 บันทึก</button></div>`);
 }
@@ -517,52 +523,63 @@ function jobSheet(j) {
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="close">ยังก่อน</button>
       <button class="btn green grow" data-sendjob="${j.id}" ${pending ? 'disabled' : ''}>${pending ? '⏳ ส่งตรวจแล้ว' : '✅ ทำเสร็จแล้ว ส่งตรวจ'}</button></div>`);
 }
+function vJobsBuyer() {
+  const jobs = S.jobs || [], mine = myTopups();
+  return `${jobs.length ? `<div class="jobs">${jobs.map(j => {
+      const pending = mine.some(t => t.job_id === j.id && t.status === 'pending');
+      return `<button class="job ${pending ? 'sent' : ''}" data-job="${j.id}"><span class="emo">${esc(j.emoji || '💪')}</span><b>${esc(j.title)}</b><span class="reward">${pending ? '⏳ รอตรวจ' : '+' + fmt(j.reward) + ' ฿'}</span></button>`; }).join('')}</div>`
+    : '<div class="empty"><div class="big">💪</div>ร้านนี้ยังไม่มีงานให้ทำ</div>'}
+    ${mine.length ? `<details class="fold" ${mine.some(t => t.status === 'pending') ? 'open' : ''}><summary>งานที่ส่งไปแล้ว (${mine.length})</summary><div class="list">${mine.slice(0, 10).map(t => topupRow(t)).join('')}</div></details>` : ''}`;
+}
+function dailyText() {
+  return myWallet()?.last_daily >= bkkToday() ? `รับแล้ว · รอบต่อไป ${new Date().getHours() < 8 ? 'วันนี้' : 'พรุ่งนี้'} 08:00` : 'กำลังเติมให้…';
+}
+function tiles(list) {
+  return `<div class="tiles">${list.map(([act, ico, label, sub]) => `<button class="tile" data-act="${act}"><span class="ico">${ico}</span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+}
 function vWallet() {
   const w = myWallet();
-  return `<h2>👛 NFC Wallet</h2>${walletCard(w, 'ยอดเงินคงเหลือ')}
-    <div class="row" style="margin-top:10px"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div class="grow"><b>${esc(S.me.name)}</b><br><small class="muted">รูปนี้คนขายจะเห็นตอนเราสั่งของ</small></div>
-      <button class="btn sm blue" data-act="pick-avatar">📷 เปลี่ยนรูป</button></div>
-    <div class="ticket daily"><span class="big-ico">🎁</span><div class="grow"><b>ค่าขนมรายวัน ${fmt(DAILY_AMOUNT)} ฿</b><br>
-      <small class="muted">เข้าทุกวัน 08:00 น. · ${myWallet()?.last_daily >= bkkToday() ? `✅ รอบนี้ได้แล้ว · รอบต่อไป ${new Date().getHours() < 8 ? 'วันนี้' : 'พรุ่งนี้'} 08:00 น.` : 'กำลังเติมให้…'}</small></div></div>
-    <h3>💪 ทำงานแลกเงิน</h3>
-    ${(S.jobs || []).length ? `<div class="jobs">${S.jobs.map(j => {
-        const pending = myTopups().some(t => t.job_id === j.id && t.status === 'pending');
-        return `<button class="job ${pending ? 'sent' : ''}" data-job="${j.id}"><span class="emo">${esc(j.emoji || '💪')}</span><b>${esc(j.title)}</b><span class="reward">${pending ? '⏳ รอตรวจ' : '+' + fmt(j.reward) + ' ฿'}</span></button>`; }).join('')}</div>`
-      : '<p class="muted">ร้านนี้ยังไม่มีงานให้ทำ</p>'}
-    ${myTopups().length ? `<div class="list" style="margin-top:10px">${myTopups().slice(0, 5).map(topupRow).join('')}</div>` : ''}
-    <h3>ประวัติ</h3>${txnList()}
-    <button class="linkbtn" data-act="${notifyOn() ? 'notify-test' : 'notify-on'}">${notifyOn() ? '🔔 แจ้งเตือนเปิดอยู่ · แตะเพื่อทดสอบ' : '🔕 แจ้งเตือนปิดอยู่ · แตะเพื่อเปิด'}</button>
-    <button class="linkbtn" data-act="profile">👤 เปลี่ยนชื่อ / รูป / ออกจากระบบ</button>
+  return `<div class="wcard">
+      <div class="who big"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div><b>${esc(S.me.name)}</b><br><small>NFC Wallet · เงินจำลอง</small></div></div>
+      <div class="lbl">ยอดเงินคงเหลือ</div><div class="bal">${fmt(w?.balance)} ฿</div>
+      <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
+    <h4>ล่าสุด</h4>${txnList(3)}
+    ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด'], ['pick-avatar', '📷', 'เปลี่ยนรูป', 'คนขายเห็นตอนสั่ง'],
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', 'ชื่อ / ออกจากระบบ']])}
     <p class="ver">${verText()}</p>`;
 }
 
 /* ================= SELLER ================= */
+function shopStatusStrip() {
+  const live = shopLive(S.shop);
+  if (S.shop?.sched_on) return `<div class="strip ${live ? 'on' : 'off'}"><span>${live ? '🟢 เปิดอัตโนมัติ' : '🔴 ปิดอยู่'} <small>⏰ ${schedText(S.shop)}</small></span><button class="btn sm ghost" data-act="sheet-hours">ตั้งเวลา</button></div>`;
+  return live
+    ? `<div class="strip on"><span>🟢 ร้านเปิดอยู่ รอลูกค้า…</span><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
+    : `<div class="strip off"><span>🔴 ร้านปิดอยู่</span><button class="btn sm green" data-act="open-shop">🔓 เปิดร้าน</button></div>`;
+}
 function vIncoming() {
   const by = st => S.orders.filter(o => o.status === st);
   const billing = by('billing').reverse(), ordered = by('ordered').reverse(), served = by('served');
-  const doneToday = S.orders.filter(o => (PAID.includes(o.status) || o.status === 'cancelled') && isToday(o.created_at)).slice(0, 20);
-  const live = shopLive(S.shop);
-  const visitors = S.wallets.filter(w => w.role === 'buyer').length;
-  const empty = !billing.length && !ordered.length && !served.length && !pendingTopups().length;
-  const sched = S.shop?.sched_on;
-  return `${notifyBanner()}${sched
-      ? `<div class="banner ${live ? 'open' : 'closed'}"><div class="grow"><b>${live ? '🟢 ร้านเปิดอยู่ (อัตโนมัติ)' : '🔴 ร้านปิดอยู่ (อัตโนมัติ)'}</b><br>
-          <small>⏰ เปิดทุกวัน ${schedText(S.shop)} · ${live ? 'ปิดอัตโนมัติ ' + hm(S.shop.sched_close) + ' น.' : 'เปิดอัตโนมัติ ' + hm(S.shop.sched_open) + ' น.'}</small></div>
-          <button class="btn sm ghost" data-act="go-hours">ตั้งเวลา</button></div>`
-      : live
-      ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
-      : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
-         <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
-    ${!S.products.length ? `<div class="banner closed"><div class="grow"><b>🍽 ร้านยังไม่มีเมนู</b><br><small>เพิ่มเมนูก่อน ลูกค้าถึงจะสั่งได้</small></div><button class="btn sm" data-act="go-manage">+ เพิ่มเมนู</button></div>` : ''}
-    ${pendingTopups().length ? `<h3>💪 งานรอตรวจ (${pendingTopups().length})</h3><div class="list orders-grid">${pendingTopups().map(t => topupRow(t, true)).join('')}</div>` : ''}
-    ${billing.length ? `<h3>🧾 ลูกค้าเรียกเก็บเงิน (${billing.length})</h3><div class="list orders-grid">${billing.map(o => orderCard(o,
-      `<button class="btn green grow" data-confirm="${o.id}">✅ ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)).join('')}</div>` : ''}
-    ${ordered.length ? `<h3>🍳 ต้องทำ (${ordered.length})</h3><div class="list orders-grid">${ordered.map(o => orderCard(o,
-      `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm green grow" data-serve="${o.id}">🍽 ทำเสร็จ เสิร์ฟเลย</button>`)).join('')}</div>` : ''}
-    ${served.length ? `<h3>🍽 เสิร์ฟแล้ว รอลูกค้าเรียกเก็บเงิน (${served.length})</h3><div class="list orders-grid">${served.map(o => orderCard(o,
-      `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm blue grow" data-confirm="${o.id}">💵 รับเงินเลย ${fmt(o.total)} ฿</button>`)).join('')}</div>` : ''}
-    ${empty && live ? `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์ใหม่</div>` : ''}
-    ${doneToday.length ? `<h3>เสร็จแล้ววันนี้</h3><div class="list orders-grid">${doneToday.map(o => orderCard(o)).join('')}</div>` : ''}`;
+  const doneToday = S.orders.filter(o => (PAID.includes(o.status) || o.status === 'cancelled') && isToday(o.created_at)).slice(0, 30);
+  const jobs = pendingTopups().length;
+  const section = (title, list, acts) => list.length ? `<h4>${title} <span class="count">${list.length}</span></h4><div class="list orders-grid">${list.map(o => orderCard(o, acts(o))).join('')}</div>` : '';
+  const empty = !billing.length && !ordered.length && !served.length;
+  return `${notifyBanner()}${shopStatusStrip()}
+    ${!S.products.length ? `<div class="strip warn"><span>🍽 ยังไม่มีเมนู ลูกค้าสั่งไม่ได้</span><button class="btn sm" data-act="go-manage">+ เพิ่มเมนู</button></div>` : ''}
+    ${jobs ? `<button class="strip info" data-act="go-jobs"><span>💪 มีงานรอตรวจ ${jobs} งาน</span><b>ไปตรวจ ›</b></button>` : ''}
+    ${section('🧾 เรียกเก็บเงิน', billing, o => `<button class="btn sm green grow" data-confirm="${o.id}">✅ ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)}
+    ${section('🍳 ต้องทำ', ordered, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm green grow" data-serve="${o.id}">🍽 ทำเสร็จ เสิร์ฟ</button>`)}
+    ${section('🍽 เสิร์ฟแล้ว รอเก็บเงิน', served, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm blue grow" data-confirm="${o.id}">💵 รับเงิน ${fmt(o.total)} ฿</button>`)}
+    ${empty ? `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์${shopLive(S.shop) ? ' รอลูกค้าอยู่นะ' : ''}</div>` : ''}
+    ${foldList('เสร็จแล้ววันนี้', doneToday)}`;
+}
+function vJobsSeller() {
+  const pend = pendingTopups(), jobs = S.jobs || [];
+  return `${pend.length ? `<h4>📥 รอตรวจ <span class="count">${pend.length}</span></h4><div class="list orders-grid">${pend.map(t => topupRow(t, true)).join('')}</div>` : ''}
+    <div class="row"><h4 class="grow">💪 งานในร้าน <span class="count">${jobs.length}</span></h4><button class="btn sm" data-act="new-job">+ เพิ่มงาน</button></div>
+    ${jobs.length ? `<div class="list">${jobs.map(j => `<button class="item job-row" data-editjob="${j.id}"><div class="thumb">${esc(j.emoji || '💪')}</div>
+        <div class="body"><b>${esc(j.title)}</b><small>ค่าจ้าง ${fmt(j.reward)} ฿</small></div><span class="muted">แก้ไข ›</span></button>`).join('')}</div>`
+      : '<div class="empty"><div class="big">💪</div>ยังไม่มีงาน กด “+ เพิ่มงาน”<br><small>ลูกค้าทำงานเสร็จแล้วส่งตรวจ คนขายกดจ่ายค่าจ้าง</small></div>'}`;
 }
 function vManage() {
   const row = p => `
@@ -643,7 +660,7 @@ $('#file-pick').addEventListener('change', async e => {
   }
   if (S.pickFor === 'logo') {
     S.pickFor = null;
-    try { const logo = await resizeImage(f); await S.store.updateShop({ logo }); sfx.ching(); toast('ใส่โลโก้ร้านแล้ว ✅', 'good'); await refresh(); }
+    try { const logo = await resizeImage(f); await S.store.updateShop({ logo }); sfx.ching(); toast('ใส่โลโก้ร้านแล้ว ✅', 'good'); await refresh(); if ($('#overlay').classList.contains('on')) shopInfoSheet(); }
     catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
     return;
   }
@@ -664,62 +681,60 @@ function withdrawSheet() {
     <div class="row" style="margin-top:10px"><button class="btn ghost" data-act="close">ยกเลิก</button>
       <button class="btn blue grow" data-act="do-withdraw">💸 ถอนเงิน</button></div>`);
 }
-function vShopInfo() {
-  const till = myWallet();
+function shopStats() {
   const todays = S.orders.filter(o => PAID.includes(o.status) && isToday(o.paid_at || o.created_at));
-  const buyers = S.wallets.filter(w => w.role === 'buyer' && w.id !== buyerWalletId(deviceId));
-  const best = {};
-  todays.forEach(o => o.items.forEach(i => (best[i.name] = (best[i.name] || 0) + i.qty)));
+  const best = {}; todays.forEach(o => o.items.forEach(i => (best[i.name] = (best[i.name] || 0) + i.qty)));
   const top = Object.entries(best).sort((a, b) => b[1] - a[1])[0];
-  return `<h2>💰 ร้าน & ลูกค้า</h2>${walletCard(till, 'เงินในลิ้นชักร้าน')}
-    <div class="ticket withdraw">
-      <div class="row"><span class="avatar md">${avatarHtml(S.me.avatar, '🧑‍🍳')}</span>
-        <div class="grow"><b>Wallet ส่วนตัวของ ${esc(S.me.name)}</b><br><small class="muted">ใช้ตอนไปเป็นคนซื้อร้านอื่น</small></div>
-        <b class="amt-plus" style="font-size:20px">${fmt(S.personalW?.balance)} ฿</b></div>
-      <button class="btn blue block" style="margin-top:10px" data-act="withdraw" ${till?.balance > 0 ? '' : 'disabled'}>💸 ถอนเงินร้านเข้า Wallet ส่วนตัว</button>
+  return { sales: todays.reduce((s, o) => s + o.total, 0), count: todays.length, top };
+}
+const customers = () => S.wallets.filter(w => w.role === 'buyer' && w.id !== buyerWalletId(deviceId));
+function vShopInfo() {
+  const till = myWallet(), st = shopStats();
+  return `<div class="hero">
+      <img src="${S.shop.logo || 'assets/icon-192.png'}" alt="">
+      <div class="grow"><b>${esc(S.shop.name)}</b><small>${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'}${S.shop.sched_on ? ' · ⏰ ' + schedText(S.shop) : ''}</small></div>
     </div>
-    <div class="stats" style="margin-top:10px">
-      <div class="stat"><small>ยอดขายวันนี้</small><b>${fmt(todays.reduce((s, o) => s + o.total, 0))} ฿</b></div>
-      <div class="stat"><small>ออเดอร์วันนี้</small><b>${todays.length}</b></div>
-      <div class="stat"><small>ขายดีสุด</small><b style="font-size:17px">${top ? `${esc(top[0])} ×${top[1]}` : '-'}</b></div>
+    <div class="wcard slim"><div><div class="lbl">เงินในลิ้นชักร้าน</div><div class="bal">${fmt(till?.balance)} ฿</div></div>
+      <button class="btn sm ghost" data-act="withdraw" ${till?.balance > 0 ? '' : 'disabled'}>💸 ถอน</button></div>
+    <div class="stats mini">
+      <div class="stat"><small>ขายวันนี้</small><b>${fmt(st.sales)} ฿</b></div>
+      <div class="stat"><small>ออเดอร์</small><b>${st.count}</b></div>
+      <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
-    <h3>👛 Wallet ลูกค้า (${buyers.length})</h3>
-    ${buyers.length ? `<div class="list">${buyers.map(w => `<div class="item"><div class="thumb avatar-thumb">${avatarHtml(w.avatar, '🧒')}</div>
-      <div class="body"><b>${esc(w.name)}</b><small>คงเหลือ ${fmt(w.balance)} ฿</small></div>
-</div>`).join('')}</div>`
-      : '<div class="empty">ยังไม่มีลูกค้า กด “เปิดร้าน” แล้วให้เพื่อนเลือก “คนซื้อ” ร้านจะขึ้นในรายการให้เลือก</div>'}
-    <h3>💪 งานให้ลูกค้าทำแลกเงิน</h3>
-    ${(S.jobs || []).length ? `<div class="list">${S.jobs.map(j => `<div class="item"><div class="thumb">${esc(j.emoji || '💪')}</div>
-      <div class="body"><b>${esc(j.title)}</b><small>ค่าจ้าง ${fmt(j.reward)} ฿</small></div>
-      <button class="btn sm" data-editjob="${j.id}">แก้ไข</button></div>`).join('')}</div>` : '<p class="muted">ยังไม่มีงาน เพิ่มงานด้านล่างได้เลย</p>'}
-    <div class="ticket" style="margin-top:8px">
-      <small class="muted">แตะเพื่อเพิ่มงานตัวอย่าง</small>
-      <div class="chips">${JOB_IDEAS.filter(([, t]) => !(S.jobs || []).some(j => j.title === t)).map(([e, t, r]) => `<button class="chip-btn" data-idea="${esc(e)}|${esc(t)}|${r}">${e} ${esc(t)} · ${r}฿</button>`).join('')}</div>
-      <div class="row" style="margin-top:8px"><input id="job-title" class="inp grow" maxlength="40" placeholder="ชื่องาน เช่น ช่วยหิ้วของ" />
-        <input id="job-reward" class="inp" style="width:90px" type="number" min="1" inputmode="numeric" placeholder="฿" />
-        <button class="btn sm green" data-act="add-job">+ เพิ่ม</button></div>
-    </div>
-    <h3>⚙️ ตั้งค่าร้าน</h3>
-    <div class="ticket">
-      <div class="imgpick" style="margin-bottom:8px"><div class="preview logo-prev">${S.shop.logo ? `<img src="${S.shop.logo}" alt="">` : '<img src="assets/icon-192.png" alt="">'}</div>
-        <div class="grow"><b>โลโก้ร้าน</b><br><small class="muted">ขึ้นในรายการร้านให้คนซื้อเห็น</small><br>
-        <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้ร้าน</button>
-        ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
-      <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
-      <div class="hours" id="hours">
-        <label class="toggle"><input type="checkbox" id="s-sched" ${S.shop.sched_on ? 'checked' : ''}/> <b>⏰ ตั้งเวลาเปิด-ปิดร้านอัตโนมัติ</b></label>
-        <div class="row"><label class="field grow"><span>เปิด</span><input id="s-open" type="time" value="${hm(S.shop.sched_open) || '08:00'}" /></label>
-          <label class="field grow"><span>ปิด</span><input id="s-close" type="time" value="${hm(S.shop.sched_close) || '17:00'}" /></label></div>
-        <small class="muted">เวลาไทย เปิด-ปิดเองทุกวัน ลูกค้าสั่งได้แม้เครื่องคนขายไม่ได้เปิดแอป (ถ้าปิดเลยเที่ยงคืน เช่น 18:00–02:00 ก็ได้)</small>
-      </div>
-      <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00 น.) · หาเงินเพิ่มได้ด้วยการทำงานแลกเงิน</p>
-      <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
-      <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
-      <button class="linkbtn" data-act="${notifyOn() ? 'notify-test' : 'notify-on'}">${notifyOn() ? '🔔 แจ้งเตือนเปิดอยู่ · แตะเพื่อทดสอบ' : '🔕 แจ้งเตือนปิดอยู่ · แตะเพื่อเปิด'}</button>
-      <button class="linkbtn" data-act="profile">👤 เปลี่ยนชื่อ / รูป / ออกจากระบบ</button>
-      <p class="ver">${verText()}</p>
-    </div>
-    <h3>ประวัติลิ้นชัก</h3>${txnList()}`;
+    ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', 'เวลาเปิด-ปิด', S.shop.sched_on ? schedText(S.shop) : 'กดเปิดเอง'],
+             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', 'Wallet ส่วนตัว ' + fmt(S.personalW?.balance) + ' ฿']])}
+    <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
+}
+function shopInfoSheet() {
+  openSheet(`<h2>🏪 ข้อมูลร้าน</h2>
+    <div class="imgpick"><div class="preview logo-prev">${S.shop.logo ? `<img src="${S.shop.logo}" alt="">` : '<img src="assets/icon-192.png" alt="">'}</div>
+      <div class="grow"><b>โลโก้ร้าน</b><br><small class="muted">ขึ้นในรายการร้านให้คนซื้อเห็น</small><br>
+      <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้</button>
+      ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
+    <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
+    <p class="muted" style="font-size:12px">รหัสร้าน ${esc(S.me.shop)} · ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00)</p>
+    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="save-shopinfo">💾 บันทึก</button></div>`);
+}
+function hoursSheet() {
+  openSheet(`<h2>⏰ เวลาเปิด-ปิดร้าน</h2>
+    <label class="toggle"><input type="checkbox" id="s-sched" ${S.shop.sched_on ? 'checked' : ''}/> <b>เปิด-ปิดอัตโนมัติทุกวัน</b></label>
+    <div class="row"><label class="field grow"><span>เปิด</span><input id="s-open" type="time" value="${hm(S.shop.sched_open) || '08:00'}" /></label>
+      <label class="field grow"><span>ปิด</span><input id="s-close" type="time" value="${hm(S.shop.sched_close) || '17:00'}" /></label></div>
+    <p class="muted" style="font-size:13px">เวลาไทย ลูกค้าสั่งได้แม้เครื่องคนขายไม่ได้เปิดแอป · ปิดเลยเที่ยงคืนได้ (เช่น 18:00–02:00)<br>ไม่ติ๊ก = ใช้ปุ่ม 🔓 เปิดร้าน / 🔒 ปิดร้าน เอง</p>
+    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="save-hours">💾 บันทึก</button></div>`);
+}
+function customersSheet() {
+  const list = customers();
+  openSheet(`<h2>👛 ลูกค้า (${list.length})</h2>
+    ${list.length ? `<div class="list">${list.map(w => `<div class="item"><div class="thumb avatar-thumb">${avatarHtml(w.avatar, '🧒')}</div>
+      <div class="body"><b>${esc(w.name)}</b><small>คงเหลือ ${fmt(w.balance)} ฿</small></div></div>`).join('')}</div>`
+      : '<p class="muted">ยังไม่มีลูกค้า เปิดร้านแล้วให้เพื่อนเลือก “คนซื้อ”</p>'}
+    <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
+}
+function historySheet() {
+  openSheet(`<h2>📜 ${S.me.role === 'seller' ? 'ประวัติลิ้นชักร้าน' : 'ประวัติเงิน'}</h2>${txnList()}
+    <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
 }
 
 /* ---------------- event delegation ---------------- */
@@ -749,7 +764,7 @@ document.addEventListener('click', async e => {
       closeSheet(); sfx.tap(); toast('📨 ส่งงานแล้ว รอคนขายตรวจนะ', 'good'); await refresh();
     } catch (err) { toast(String(err.message).includes('ALREADY_SENT') ? 'ส่งงานนี้ไปแล้ว รอตรวจอยู่' : errMsg(err), 'bad'); } return;
   }
-  if (d.idea) { const [emoji, title, reward] = d.idea.split('|'); await S.store.upsertJob({ emoji, title, reward: +reward }); toast('เพิ่มงานแล้ว'); return refresh(); }
+  if (d.idea) { const [emoji, title, reward] = d.idea.split('|'); await S.store.upsertJob({ emoji, title, reward: +reward }); closeSheet(); toast('เพิ่มงานแล้ว ✅', 'good'); return refresh(); }
   if (d.deljob) { if (!confirm('ลบงานนี้?')) return; await S.store.deleteJob(+d.deljob); closeSheet(); toast('ลบงานแล้ว'); return refresh(); }
   if (d.editjob) return editJobSheet(S.jobs.find(j => j.id === +d.editjob));
   if (d.pickcat !== undefined && S.editing) {
@@ -783,7 +798,23 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
-    case 'go-hours': S.tab = 'shopinfo'; S.dirty = {}; render(); setTimeout(() => $('#hours')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return;
+    case 'sheet-shopinfo': return shopInfoSheet();
+    case 'sheet-hours': return hoursSheet();
+    case 'sheet-customers': return customersSheet();
+    case 'sheet-history': return historySheet();
+    case 'new-job': return editJobSheet({ emoji: '💪' });
+    case 'go-jobs': S.tab = 'jobs'; $('#main').scrollTop = 0; return render();
+    case 'save-shopinfo':
+      await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name });
+      closeSheet(); toast('บันทึกแล้ว ✅', 'good'); return refresh();
+    case 'save-hours': {
+      const o = $('#s-open').value || '08:00', c = $('#s-close').value || '17:00', on = $('#s-sched').checked;
+      if (on && o === c) { shake($('#s-open')); return toast('เวลาเปิดกับปิดต้องไม่เหมือนกัน'); }
+      try { await S.store.updateShop({ sched_on: on, sched_open: o, sched_close: c }); }
+      catch (err) { return toast(String(err.message).includes('sched') ? 'ต้องรัน SQL อัปเดต 12 ก่อน' : errMsg(err), 'bad'); }
+      closeSheet(); toast(on ? `⏰ ตั้งเวลา ${o}–${c} แล้ว` : 'ปิดการตั้งเวลาแล้ว', 'good'); return refresh();
+    }
+    case 'go-hours': return hoursSheet();
     case 'notify-on': return askNotify();
     case 'notify-test': return notify({ title: '🔔 ทดสอบแจ้งเตือน', body: 'แจ้งเตือนทำงานปกติ 👍', silent: false });
     case 'notify-skip': localStorage.setItem('nfc_notify_skip', '1'); return render();
@@ -792,7 +823,8 @@ document.addEventListener('click', async e => {
       const title = $('#ej-title').value.trim(), reward = Math.round(+$('#ej-reward').value || 0);
       if (!title) { shake($('#ej-title')); return toast('ใส่ชื่องานก่อนนะ'); }
       if (reward <= 0 || reward > 5000) { shake($('#ej-reward')); return toast('ค่าตอบแทน 1–5,000 บาท'); }
-      try { await S.store.upsertJob({ id: S.editJob.id, title, reward, emoji: S.editJob.emoji || '💪' }); closeSheet(); toast('บันทึกงานแล้ว ✅', 'good'); await refresh(); }
+      try { const row = { title, reward, emoji: S.editJob.emoji || '💪' }; if (S.editJob.id) row.id = S.editJob.id;
+        await S.store.upsertJob(row); closeSheet(); toast(S.editJob.id ? 'บันทึกงานแล้ว ✅' : 'เพิ่มงานแล้ว ✅', 'good'); await refresh(); }
       catch (err) { toast(errMsg(err), 'bad'); } return;
     }
     case 'add-job': {
@@ -817,21 +849,12 @@ document.addEventListener('click', async e => {
     case 'pick-img': S.pickFor = 'product'; return $('#file-pick').click();
     case 'pick-avatar': S.pickFor = 'avatar'; return $('#file-pick').click();
     case 'pick-logo': S.pickFor = 'logo'; return $('#file-pick').click();
-    case 'rm-logo': await S.store.updateShop({ logo: null }); toast('กลับไปใช้โลโก้ NFC แล้ว'); return refresh();
+    case 'rm-logo': await S.store.updateShop({ logo: null }); toast('กลับไปใช้โลโก้ NFC แล้ว'); await refresh(); return shopInfoSheet();
     case 'rm-img': syncForm(); S.editing.image = null; return reopenEditing();
     case 'save-prod': return saveProduct();
     case 'del-prod':
       if (!confirm(`ลบเมนู “${S.editing.name}”?`)) return;
       await S.store.deleteProduct(S.editing.id); closeSheet(); toast('ลบเมนูแล้ว'); return refresh();
-    case 'save-shop':
-      {
-        const o = $('#s-open').value || '08:00', c = $('#s-close').value || '17:00', on = $('#s-sched').checked;
-        if (on && o === c) { shake($('#hours')); return toast('เวลาเปิดกับปิดต้องไม่เหมือนกัน'); }
-        try { await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name, sched_on: on, sched_open: o, sched_close: c }); }
-        catch (err) { return toast(String(err.message).includes('sched') ? 'ต้องรัน SQL อัปเดต 12 ก่อน' : errMsg(err), 'bad'); }
-      }
-      clearDirty('s-name', 's-open', 's-close'); document.activeElement?.blur?.();
-      toast('บันทึกแล้ว ✅', 'good'); return refresh();
   }
 });
 
