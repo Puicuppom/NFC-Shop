@@ -399,7 +399,7 @@ const visibleProducts = () => S.products.filter(p => S.cat === 'ทั้งห�
 function prodCard(p, cart) {
   const q = cart[p.id] || 0;
   return `<button class="prod ${p.available ? '' : 'off'}" data-add="${p.id}">
-    <div class="pic">${pic(p)}</div>
+    <div class="pic">${pic(p)}<span class="zoom" data-zoom="${p.id}" aria-label="ซูมดูรูป">🔍</span></div>
     <div class="info"><div class="nm">${esc(p.name)}</div><div class="pr">${fmt(p.price)} ฿</div></div>
     ${q ? `<span class="qty">${q}</span>` : ''}</button>`;
 }
@@ -827,6 +827,8 @@ function historySheet() {
 
 /* ---------------- event delegation ---------------- */
 document.addEventListener('click', async e => {
+  const z = e.target.closest('[data-zoom]');
+  if (z) { e.preventDefault(); e.stopPropagation(); return openZoom(+z.dataset.zoom); }
   const t = e.target.closest('button'); if (!t) return;
   const d = t.dataset;
 
@@ -993,6 +995,7 @@ async function boot() {
 let lastBackAt = 0, exiting = false;
 const pushGuard = () => { try { history.pushState({ nfc: 'guard' }, ''); } catch {} };
 function handleBack() {
+  if ($('#zoom')?.classList.contains('on')) { closeZoom(); return true; }
   if ($('#overlay').classList.contains('on')) { closeSheet(); return true; }
   if ($('#help-overlay')?.classList.contains('show')) { $('#help-overlay').classList.remove('show'); return true; }
   if ($('#v-login').classList.contains('on') && S.store && S.me.role) { show('v-app'); render(); return true; }  // หน้าโปรไฟล์ → กลับเข้าแอป
@@ -1012,3 +1015,73 @@ try { history.replaceState({ nfc: 'root' }, ''); } catch {}
 pushGuard();
 
 boot();
+
+
+/* ================= zoom viewer (v1.39): tap 🔍 on a menu photo ================= */
+const Z = { s: 1, x: 0, y: 0, pts: new Map(), start: null, lastTap: 0, pid: null };
+function zApply(anim) {
+  const img = $('#zoom-img'); if (!img) return;
+  img.style.transition = anim ? 'transform .2s' : 'none';
+  img.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
+}
+function zClamp() {
+  const st = $('#zoom-stage'), img = $('#zoom-img'); if (!st || !img) return;
+  Z.s = Math.min(5, Math.max(1, Z.s));
+  const mx = Math.max(0, (img.offsetWidth * Z.s - st.clientWidth) / 2), my = Math.max(0, (img.offsetHeight * Z.s - st.clientHeight) / 2);
+  Z.x = Math.min(mx, Math.max(-mx, Z.x)); Z.y = Math.min(my, Math.max(-my, Z.y));
+}
+function openZoom(id) {
+  const p = product(id); if (!p) return;
+  Z.s = 1; Z.x = 0; Z.y = 0; Z.pts.clear(); Z.pid = id;
+  let el = $('#zoom');
+  if (!el) { el = document.createElement('div'); el.id = 'zoom'; el.className = 'zoom-overlay'; document.body.appendChild(el); zBind(el); }
+  el.innerHTML = `<button class="zoom-x" data-zclose aria-label="ปิด">✕</button>
+    <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${p.image}" alt="" draggable="false">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}</div>
+    <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
+      ${p.available ? `<button class="btn" data-zadd="${p.id}">+ ใส่ตะกร้า${S.cart[p.id] ? ` (${S.cart[p.id]})` : ''}</button>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
+    <div class="zoom-hint">ถ่าง 2 นิ้ว หรือแตะ 2 ครั้งเพื่อซูม</div>`;
+  el.classList.add('on'); zApply();
+}
+function closeZoom() { $('#zoom')?.classList.remove('on'); }
+function zBind(el) {
+  el.addEventListener('click', e => {
+    if (e.target.closest('[data-zclose]') || e.target === el) return closeZoom();
+    const a = e.target.closest('[data-zadd]');
+    if (a) {
+      const p = product(+a.dataset.zadd);
+      if (!shopLive(S.shop)) return toast('ร้านปิดแล้ว 🔒');
+      S.cart[p.id] = (S.cart[p.id] || 0) + 1; sfx.tap(); render();
+      a.textContent = `+ ใส่ตะกร้า (${S.cart[p.id]})`; toast(`🛒 ใส่ ${p.name} แล้ว`, 'good');
+    }
+  });
+  el.addEventListener('pointerdown', e => {
+    if (!e.target.closest('#zoom-stage')) return;
+    e.target.setPointerCapture?.(e.pointerId);
+    Z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (Z.pts.size === 1) {
+      const now = Date.now();
+      if (now - Z.lastTap < 300) {               // double tap → toggle 2.5×
+        if (Z.s > 1) { Z.s = 1; Z.x = 0; Z.y = 0; }
+        else { const r = $('#zoom-stage').getBoundingClientRect(); Z.s = 2.5; Z.x = -(e.clientX - r.left - r.width / 2) * 1.5; Z.y = -(e.clientY - r.top - r.height / 2) * 1.5; }
+        zClamp(); zApply(true); Z.lastTap = 0; return;
+      }
+      Z.lastTap = now;
+    }
+    const [a, b] = [...Z.pts.values()];
+    Z.start = { s: Z.s, x: Z.x, y: Z.y, a: { ...a }, d: b ? Math.hypot(a.x - b.x, a.y - b.y) : 0, m: b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null };
+  });
+  el.addEventListener('pointermove', e => {
+    if (!Z.pts.has(e.pointerId) || !Z.start) return;
+    Z.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const [a, b] = [...Z.pts.values()];
+    if (b && Z.start.d) {
+      const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      Z.s = Z.start.s * Math.hypot(a.x - b.x, a.y - b.y) / Z.start.d;
+      Z.x = Z.start.x + (m.x - Z.start.m.x); Z.y = Z.start.y + (m.y - Z.start.m.y);
+    } else if (Z.s > 1) { Z.x = Z.start.x + (a.x - Z.start.a.x); Z.y = Z.start.y + (a.y - Z.start.a.y); }
+    zClamp(); zApply();
+  });
+  const up = e => { Z.pts.delete(e.pointerId); const [a] = [...Z.pts.values()]; Z.start = a ? { s: Z.s, x: Z.x, y: Z.y, a: { ...a }, d: 0, m: null } : null; if (Z.s < 1.05) { Z.s = 1; Z.x = 0; Z.y = 0; zApply(true); } };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  el.addEventListener('wheel', e => { e.preventDefault(); Z.s *= e.deltaY < 0 ? 1.15 : 1 / 1.15; zClamp(); zApply(); }, { passive: false });
+}
