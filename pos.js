@@ -117,8 +117,7 @@ async function enter() {
     await enterShop(S.me.shop, true);
   }
   S.cart = {}; S.seenOrders = null; S.seenTopups = null;
-  $('#role-badge').textContent = S.me.role === 'seller' ? (S.me.avatar ? 'คนขาย' : '🧑‍🍳 คนขาย') : (S.me.avatar ? S.me.name : `🧒 ${S.me.name}`);
-  $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
+  document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === S.me.role));
   $('#v-login').classList.remove('on'); $('#v-app').classList.add('on');
   clearInterval(heartbeatT);
   heartbeatT = setInterval(() => {
@@ -140,7 +139,6 @@ async function enterShop(code, silent) {
 async function syncAvatar() {
   if (S.me.role === 'seller') await S.store.updateShop({ owner_avatar: S.me.avatar || null });
   else await S.store.setAvatar(myWalletId(), S.me.avatar || null);
-  $('#me-avatar').hidden = !S.me.avatar; if (S.me.avatar) $('#me-avatar').src = S.me.avatar;
   await refresh();
 }
 async function claimDaily() {
