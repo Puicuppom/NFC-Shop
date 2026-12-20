@@ -400,7 +400,7 @@ function prodCard(p, cart) {
 
 /* ================= BUYER ================= */
 function vShops() {
-  const shops = [...S.openShops].sort((a, b) => (isMyShop(a) - isMyShop(b)) || a.name.localeCompare(b.name, 'th'));
+  const shops = S.openShops.filter(sh => !isMyShop(sh)).sort((a, b) => a.name.localeCompare(b.name, 'th'));
   return `<h2>🏪 ร้านที่เปิดอยู่ตอนนี้</h2>
     <p class="muted">สวัสดี ${esc(S.me.name)} 👋 เลือกร้านที่อยากไปซื้อได้เลย · 👛 ${fmt(myWallet()?.balance)} ฿</p>
     ${shops.length ? `<div class="list">${shops.map(sh => `
