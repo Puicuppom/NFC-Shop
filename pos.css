@@ -473,3 +473,12 @@ h4 .count { background: var(--red); color: #fff; border-radius: 10px; font-size:
 .mgr summary .btn { padding: 4px 10px; font-size: 13px; }
 .mgr .item { padding: 8px 10px; }
 .mgr .thumb { width: 46px; height: 46px; }
+
+/* solid category headers (seller + buyer) — v1.33 */
+.mgr summary { background: var(--red); color: #fff; border-left: 0; border-radius: 14px; padding: 8px 8px 8px 14px; box-shadow: 0 3px 0 var(--red-d); font-size: 17px; }
+.mgr summary small { color: rgba(255,255,255,.9); background: rgba(0,0,0,.15); border-radius: 10px; padding: 1px 8px; }
+.mgr summary .btn { background: #fff; color: var(--red-d); box-shadow: 0 2px 0 rgba(0,0,0,.2); }
+.mgr summary::after { color: #fff; }
+.mgr:not([open]) summary { opacity: .85; }
+.cathead { background: var(--red); color: #fff; border-left: 0; border-radius: 14px; padding: 7px 14px; box-shadow: 0 3px 0 var(--red-d); font-size: 17px; margin: 16px 0 8px; }
+.cathead small { color: rgba(255,255,255,.9); background: rgba(0,0,0,.15); border-radius: 10px; padding: 1px 8px; font-size: 12px; }

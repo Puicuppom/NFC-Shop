@@ -1,2 +1,2 @@
 // เลขเวอร์ชันของแอป NFC — อัปเดตทุกครั้งที่ deploy
-window.NFC_VERSION = { version: '1.32.0', date: '2026-12-19', note: 'หน้าเมนูคนขายจัดกลุ่มตามหมวด' };
+window.NFC_VERSION = { version: '1.33.0', date: '2026-12-19', note: 'หัวหมวดเป็นแถบสีทึบ' };
