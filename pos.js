@@ -586,7 +586,7 @@ function vIncoming() {
 function vJobsSeller() {
   const pend = pendingTopups(), jobs = S.jobs || [];
   return `${pend.length ? `<h4>📥 รอตรวจ <span class="count">${pend.length}</span></h4><div class="list orders-grid">${pend.map(t => topupRow(t, true)).join('')}</div>` : ''}
-    <div class="row"><h4 class="grow">💪 งานในร้าน <span class="count">${jobs.length}</span></h4><button class="btn sm" data-act="new-job">+ เพิ่มงาน</button></div>
+    <div class="row mgr-top"><h4 class="grow">💪 งานในร้าน <span class="count">${jobs.length}</span></h4><button class="btn sm" data-act="new-job">+ เพิ่มงาน</button></div>
     ${jobs.length ? `<div class="list">${jobs.map(j => `<button class="item job-row" data-editjob="${j.id}"><div class="thumb">${esc(j.emoji || '💪')}</div>
         <div class="body"><b>${esc(j.title)}</b><small>ค่าจ้าง ${fmt(j.reward)} ฿</small></div><span class="muted">แก้ไข ›</span></button>`).join('')}</div>`
       : '<div class="empty"><div class="big">💪</div>ยังไม่มีงาน กด “+ เพิ่มงาน”<br><small>ลูกค้าทำงานเสร็จแล้วส่งตรวจ คนขายกดจ่ายค่าจ้าง</small></div>'}`;
