@@ -603,7 +603,7 @@ function vJobsSeller() {
 }
 function vManage() {
   const row = p => `
-      <div class="item ${p.available ? '' : 'item-off'}"><div class="thumb">${pic(p)}</div>
+      <div class="item ${p.available ? '' : 'item-off'}"><div class="thumb zoomable" data-zoom="${p.id}" role="button" aria-label="ซูมดูรูป">${pic(p)}<span class="zbadge">🔍</span></div>
         <div class="body"><b>${esc(p.name)}</b><small>${fmt(p.price)} ฿</small></div>
         <button class="switch ${p.available ? 'on' : ''}" data-avail="${p.id}" role="switch" aria-checked="${p.available}" title="${p.available ? 'กดเพื่อปิดขาย' : 'กดเพื่อเปิดขาย'}">
           <span class="knob"></span><span class="lbl">${p.available ? 'เปิด' : 'ปิด'}</span></button>
@@ -1038,7 +1038,8 @@ function openZoom(id) {
   el.innerHTML = `<button class="zoom-x" data-zclose aria-label="ปิด">✕</button>
     <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${p.image}" alt="" draggable="false">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}</div>
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
-      ${p.available ? `<button class="btn" data-zadd="${p.id}">+ ใส่ตะกร้า${S.cart[p.id] ? ` (${S.cart[p.id]})` : ''}</button>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
+      ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`
+        : p.available ? `<button class="btn" data-zadd="${p.id}">+ ใส่ตะกร้า${S.cart[p.id] ? ` (${S.cart[p.id]})` : ''}</button>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
     <div class="zoom-hint">ถ่าง 2 นิ้ว หรือแตะ 2 ครั้งเพื่อซูม</div>`;
   el.classList.add('on'); zApply();
 }
@@ -1046,6 +1047,8 @@ function closeZoom() { $('#zoom')?.classList.remove('on'); }
 function zBind(el) {
   el.addEventListener('click', e => {
     if (e.target.closest('[data-zclose]') || e.target === el) return closeZoom();
+    const ed = e.target.closest('[data-zedit]');
+    if (ed) { closeZoom(); document.querySelector(`[data-edit="${ed.dataset.zedit}"]`)?.click(); return; }
     const a = e.target.closest('[data-zadd]');
     if (a) {
       const p = product(+a.dataset.zadd);
