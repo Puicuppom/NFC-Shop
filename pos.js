@@ -251,36 +251,47 @@ const TABS = {
   buyer: [['menu', '🍗', 'เมนู'], ['myorders', '🧾', 'ออเดอร์'], ['jobs', '💪', 'งาน'], ['wallet', '👛', 'ฉัน']],
   seller: [['incoming', '🛎', 'ออเดอร์'], ['manage', '🍽', 'เมนู'], ['jobs', '💪', 'งาน'], ['shopinfo', '🏪', 'ร้าน']],
 };
+// เขียน DOM เฉพาะเมื่อเนื้อหาเปลี่ยนจริง (กันจอกะพริบตอนรีเฟรชข้อมูลอัตโนมัติ)
+const lastHTML = new Map();
+function setHTML(el, html) {
+  if (lastHTML.get(el) === html) return false;
+  lastHTML.set(el, html); el.innerHTML = html; return true;
+}
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+const setSrc = (el, src) => { if (el.getAttribute('src') !== src) el.setAttribute('src', src); };
 function render() {
   if (!S.me.role || (inShop() && !S.tab)) return;
   $('#btn-shops').hidden = !(S.me.role === 'buyer' && S.me.shop);
   if (!inShop()) {
-    $('#shop-name').textContent = 'เลือกร้านที่เปิดอยู่';
-    $('#brand-logo').src = 'assets/favicon.png';
-    $('#wallet-bal').textContent = fmt(myWallet()?.balance) + ' ฿';
-    $('#tabs').innerHTML = '';
-    $('#main').innerHTML = vShops();
+    setText($('#shop-name'), 'เลือกร้านที่เปิดอยู่');
+    setSrc($('#brand-logo'), 'assets/favicon.png');
+    setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
+    setHTML($('#tabs'), '');
+    setHTML($('#main'), vShops());
     return;
   }
-  $('#shop-name').textContent = (shopLive(S.shop) ? '🟢 ' : '🔴 ') + (S.shop?.name || '');
-  $('#brand-logo').src = S.shop?.logo || 'assets/favicon.png';
-  $('#wallet-bal').textContent = fmt(myWallet()?.balance) + ' ฿';
+  setText($('#shop-name'), (shopLive(S.shop) ? '🟢 ' : '🔴 ') + (S.shop?.name || ''));
+  setSrc($('#brand-logo'), S.shop?.logo || 'assets/favicon.png');
+  setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
   const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
   const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
   const myReady = S.orders.filter(o => o.buyer_id === myWalletId() && o.status === 'served').length;
-  $('#tabs').innerHTML = TABS[S.me.role].map(([id, emo, label]) => {
+  setHTML($('#tabs'), TABS[S.me.role].map(([id, emo, label]) => {
     const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : (id === 'jobs' && jobsDot) ? jobsDot : 0;
     return `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${emo}</span>${label}${dot ? `<i class="dot">${dot}</i>` : ''}</button>`;
-  }).join('');
+  }).join(''));
   const badge = S.me.role === 'seller' ? pending + jobsDot : myReady;
-  document.title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง');
+  const title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง'); if (document.title !== title) document.title = title;
   if (!TABS[S.me.role].some(t => t[0] === S.tab)) S.tab = TABS[S.me.role][0][0];
   const views = { menu: vMenu, myorders: vMyOrders, wallet: vWallet, jobs: S.me.role === 'seller' ? vJobsSeller : vJobsBuyer, incoming: vIncoming, manage: vManage, shopinfo: vShopInfo };
   const main = $('#main'), y = main.scrollTop;
   // กำลังพิมพ์อยู่ → ยังไม่วาดหน้าใหม่ (ไม่งั้นข้อความ/คีย์บอร์ดหาย) รอพิมพ์เสร็จค่อยวาด
   if (isTyping()) { S.deferRender = true; return; }
   S.deferRender = false;
-  main.innerHTML = views[S.tab]();
+  const html = `<!--${S.tab}-->` + views[S.tab]();
+  const opened = {}; main.querySelectorAll('details[data-key]').forEach(d => (opened[d.dataset.key] = d.open));   // จำส่วนที่พับ/เปิดไว้
+  if (!setHTML(main, html)) return;                       // เนื้อหาเหมือนเดิม → ไม่แตะหน้าจอเลย
+  main.querySelectorAll('details[data-key]').forEach(d => { if (d.dataset.key in opened) d.open = opened[d.dataset.key]; });
   if (S.tab === 'menu') setupCarousels();
   for (const [id, val] of Object.entries(S.dirty)) { const el = main.querySelector('#' + id); if (el) el.value = val; }
   main.scrollTop = y;
@@ -385,7 +396,7 @@ function prodCard(p, cart) {
 
 /* ================= BUYER ================= */
 function vShops() {
-  const shops = S.openShops;
+  const shops = [...S.openShops].sort((a, b) => a.name.localeCompare(b.name, 'th'));
   return `<h2>🏪 ร้านที่เปิดอยู่ตอนนี้</h2>
     <p class="muted">สวัสดี ${esc(S.me.name)} 👋 เลือกร้านที่อยากไปซื้อได้เลย · 👛 ${fmt(myWallet()?.balance)} ฿</p>
     ${shops.length ? `<div class="list">${shops.map(sh => `
@@ -464,7 +475,7 @@ function orderCard(o, actions = '') {
     <div class="items-line"><span>${o.items.map(i => `${esc(i.emoji || '')}${esc(i.name)}×${i.qty}`).join(' · ')}</span><b>${fmt(o.total)} ฿</b></div>
     ${actions ? `<div class="row acts">${actions}</div>` : ''}</div>`;
 }
-const foldList = (title, list) => list.length ? `<details class="fold"><summary>${title} (${list.length})</summary><div class="list orders-grid">${list.map(o => orderCard(o)).join('')}</div></details>` : '';
+const foldList = (title, list) => list.length ? `<details class="fold" data-key="${esc(title)}"><summary>${title} (${list.length})</summary><div class="list orders-grid">${list.map(o => orderCard(o)).join('')}</div></details>` : '';
 function vMyOrders() {
   const mine = S.orders.filter(o => o.buyer_id === myWalletId());
   if (!mine.length) return `${notifyBanner()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์<br><small>ไปเลือกของที่แท็บ 🍗 เมนู ได้เลย</small></div>`;
@@ -528,7 +539,7 @@ function vJobsBuyer() {
       const pending = mine.some(t => t.job_id === j.id && t.status === 'pending');
       return `<button class="job ${pending ? 'sent' : ''}" data-job="${j.id}"><span class="emo">${esc(j.emoji || '💪')}</span><b>${esc(j.title)}</b><span class="reward">${pending ? '⏳ รอตรวจ' : '+' + fmt(j.reward) + ' ฿'}</span></button>`; }).join('')}</div>`
     : '<div class="empty"><div class="big">💪</div>ร้านนี้ยังไม่มีงานให้ทำ</div>'}
-    ${mine.length ? `<details class="fold" ${mine.some(t => t.status === 'pending') ? 'open' : ''}><summary>งานที่ส่งไปแล้ว (${mine.length})</summary><div class="list">${mine.slice(0, 10).map(t => topupRow(t)).join('')}</div></details>` : ''}`;
+    ${mine.length ? `<details class="fold" data-key="sentjobs" ${mine.some(t => t.status === 'pending') ? 'open' : ''}><summary>งานที่ส่งไปแล้ว (${mine.length})</summary><div class="list">${mine.slice(0, 10).map(t => topupRow(t)).join('')}</div></details>` : ''}`;
 }
 function dailyText() {
   return myWallet()?.last_daily >= bkkToday() ? `รับแล้ว · รอบต่อไป ${new Date().getHours() < 8 ? 'วันนี้' : 'พรุ่งนี้'} 08:00` : 'กำลังเติมให้…';
