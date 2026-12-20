@@ -504,3 +504,26 @@ h4 .count { background: var(--head); }
 .chip-btn.on { background: var(--head); border-color: var(--head); }
 .ticket .total b, .need { color: var(--ink); }
 .stat b { color: var(--ink); }
+
+/* ================= red with flair (v1.37): gradient + soft bubbles, like the till/wallet card ================= */
+.mgr summary, .cathead {
+  position: relative; overflow: hidden; isolation: isolate;
+  background: linear-gradient(120deg, var(--red) 0%, #ea4a33 60%, #ff7a52 100%);
+  box-shadow: 0 6px 14px -6px rgba(214,32,39,.55);
+}
+.mgr summary::before, .cathead::before {   /* big soft bubble on the right */
+  content: ''; position: absolute; z-index: -1; right: -28px; top: -46px; width: 130px; height: 130px; border-radius: 50%;
+  background: rgba(255,255,255,.16);
+}
+.cathead::after {                           /* small bubble */
+  content: ''; position: absolute; z-index: -1; right: 70px; bottom: -22px; width: 46px; height: 46px; border-radius: 50%;
+  background: rgba(255,255,255,.10);
+}
+.mgr summary small, .cathead small { background: rgba(255,255,255,.2); color: #fff; }
+.mgr summary .btn { background: #fff; color: var(--red-d); box-shadow: 0 2px 0 rgba(0,0,0,.18); }
+.mgr summary::after { position: relative; z-index: 1; }
+/* app header: same gradient + bubble */
+.top { position: relative; overflow: hidden; isolation: isolate; background: linear-gradient(115deg, var(--red) 0%, #e23b2e 55%, #ff6b4a 100%); }
+.top::before { content: ''; position: absolute; z-index: -1; right: 18%; top: -60px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.12); }
+.top::after { content: ''; position: absolute; z-index: -1; left: 38%; bottom: -40px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,255,255,.08); }
+h4 .count { background: var(--red); }
