@@ -367,3 +367,8 @@ main .linkbtn { display: block; margin: 16px auto 0; }
 .carousel .prod .pic { aspect-ratio: 1; font-size: 56px; }
 @media (min-width: 600px) { .carousel { margin: 0 -20px; padding: 2px 20px 8px; } .carousel .prod { width: 170px; flex-basis: 170px; } }
 .pos .carousel { margin: 0; padding: 2px 0 8px; }
+.hours { background: #fff8e1; border-radius: 14px; padding: 10px 12px; margin: 8px 0; }
+.hours .toggle { margin: 0 0 4px; }
+.hours input[type=time] { font-weight: 700; }
+.openpill small { font-weight: 400; font-size: 11px; }
+.openpill { text-align: center; }

@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday } from './store.js';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday, isLive } from './store.js';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -30,7 +30,9 @@ const S = {
 const mySellerShop = () => 'S' + deviceId.replace(/-/g, '').slice(0, 7).toUpperCase();
 const myWalletId = () => S.me.role === 'seller' ? shopWalletId(S.me.shop) : buyerWalletId(deviceId);
 const myWallet = () => S.myW;
-const shopLive = s => !!(s && s.is_open && s.last_seen && Date.now() - new Date(s.last_seen).getTime() < SHOP_STALE_MS);
+const shopLive = s => isLive(s);
+const hm = t => String(t || '').slice(0, 5);
+const schedText = s => `${hm(s.sched_open)}–${hm(s.sched_close)} น.`;
 const inShop = () => S.me.role === 'seller' || !!S.me.shop;
 const product = id => S.products.find(p => p.id === id);
 const cartTotal = cart => Object.entries(cart).reduce((s, [id, q]) => s + (product(+id)?.price || 0) * q, 0);
@@ -389,7 +391,7 @@ function vShops() {
       <button class="shopcard" data-shop="${esc(sh.code)}">
         <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
         <div class="body"><b>${esc(sh.name)}</b><small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small></div>
-        <span class="openpill">🟢 เปิดอยู่</span></button>`).join('')}</div>`
+        <span class="openpill">🟢 เปิดอยู่${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)} น.</small>` : ''}</span></button>`).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}`;
 }
 function closedBanner() {
@@ -542,7 +544,12 @@ function vIncoming() {
   const live = shopLive(S.shop);
   const visitors = S.wallets.filter(w => w.role === 'buyer').length;
   const empty = !billing.length && !ordered.length && !served.length && !pendingTopups().length;
-  return `${notifyBanner()}${live
+  const sched = S.shop?.sched_on;
+  return `${notifyBanner()}${sched
+      ? `<div class="banner ${live ? 'open' : 'closed'}"><div class="grow"><b>${live ? '🟢 ร้านเปิดอยู่ (อัตโนมัติ)' : '🔴 ร้านปิดอยู่ (อัตโนมัติ)'}</b><br>
+          <small>⏰ เปิดทุกวัน ${schedText(S.shop)} · ${live ? 'ปิดอัตโนมัติ ' + hm(S.shop.sched_close) + ' น.' : 'เปิดอัตโนมัติ ' + hm(S.shop.sched_open) + ' น.'}</small></div>
+          <button class="btn sm ghost" data-act="go-hours">ตั้งเวลา</button></div>`
+      : live
       ? `<div class="banner open"><div class="grow"><b>🟢 ร้านเปิดอยู่ รอลูกค้า…</b><br><small>${esc(S.shop.name)} · ลูกค้าที่เคยแวะ ${visitors} คน</small></div><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
       : `<div class="banner idle">${(S.shop?.logo || S.me.avatar) ? `<img src="${S.shop?.logo || S.me.avatar}" alt="" class="logo-round">` : '<span class="avatar big"><span>🏪</span></span>'}<div><b>ร้านยังปิดอยู่</b><br><small>กดเปิดร้านแล้วร้านจะไปขึ้นให้คนซื้อเห็น</small></div>
          <button class="btn block green" data-act="open-shop">🔓 เปิดร้าน</button></div>`}
@@ -699,6 +706,12 @@ function vShopInfo() {
         <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้ร้าน</button>
         ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
       <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
+      <div class="hours" id="hours">
+        <label class="toggle"><input type="checkbox" id="s-sched" ${S.shop.sched_on ? 'checked' : ''}/> <b>⏰ ตั้งเวลาเปิด-ปิดร้านอัตโนมัติ</b></label>
+        <div class="row"><label class="field grow"><span>เปิด</span><input id="s-open" type="time" value="${hm(S.shop.sched_open) || '08:00'}" /></label>
+          <label class="field grow"><span>ปิด</span><input id="s-close" type="time" value="${hm(S.shop.sched_close) || '17:00'}" /></label></div>
+        <small class="muted">เวลาไทย เปิด-ปิดเองทุกวัน ลูกค้าสั่งได้แม้เครื่องคนขายไม่ได้เปิดแอป (ถ้าปิดเลยเที่ยงคืน เช่น 18:00–02:00 ก็ได้)</small>
+      </div>
       <p class="muted" style="font-size:13px">💡 ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00 น.) · หาเงินเพิ่มได้ด้วยการทำงานแลกเงิน</p>
       <button class="btn green block" data-act="save-shop">💾 บันทึกการตั้งค่า</button>
       <p class="muted" style="font-size:13px">รหัสร้าน: <b>${esc(S.me.shop)}</b> · ${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่องนี้'}</p>
@@ -770,6 +783,7 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
+    case 'go-hours': S.tab = 'shopinfo'; S.dirty = {}; render(); setTimeout(() => $('#hours')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return;
     case 'notify-on': return askNotify();
     case 'notify-test': return notify({ title: '🔔 ทดสอบแจ้งเตือน', body: 'แจ้งเตือนทำงานปกติ 👍', silent: false });
     case 'notify-skip': localStorage.setItem('nfc_notify_skip', '1'); return render();
@@ -810,8 +824,13 @@ document.addEventListener('click', async e => {
       if (!confirm(`ลบเมนู “${S.editing.name}”?`)) return;
       await S.store.deleteProduct(S.editing.id); closeSheet(); toast('ลบเมนูแล้ว'); return refresh();
     case 'save-shop':
-      await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name });
-      clearDirty('s-name'); document.activeElement?.blur?.();
+      {
+        const o = $('#s-open').value || '08:00', c = $('#s-close').value || '17:00', on = $('#s-sched').checked;
+        if (on && o === c) { shake($('#hours')); return toast('เวลาเปิดกับปิดต้องไม่เหมือนกัน'); }
+        try { await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name, sched_on: on, sched_open: o, sched_close: c }); }
+        catch (err) { return toast(String(err.message).includes('sched') ? 'ต้องรัน SQL อัปเดต 12 ก่อน' : errMsg(err), 'bad'); }
+      }
+      clearDirty('s-name', 's-open', 's-close'); document.activeElement?.blur?.();
       toast('บันทึกแล้ว ✅', 'good'); return refresh();
   }
 });

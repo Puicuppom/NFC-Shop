@@ -19,7 +19,16 @@ export const DAILY_AMOUNT = 100;
 // ค่าขนม: วันใหม่เริ่ม 08:00 น. เวลาไทย (UTC+7 แล้วถอย 8 ชม.)
 export const bkkToday = () => new Date(Date.now() + (7 - 8) * 3600e3).toISOString().slice(0, 10);
 export const UNPAID = ['ordered', 'served', 'billing'];
-const isLive = s => s.is_open && s.last_seen && Date.now() - new Date(s.last_seen).getTime() < SHOP_STALE_MS;
+// เวลาไทยตอนนี้เป็น "HH:MM"
+export const bkkHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace('24:', '00:');
+const hm = t => String(t || '').slice(0, 5);
+export const inSchedule = s => {
+  const now = bkkHM(), o = hm(s.sched_open), c = hm(s.sched_close);
+  return o <= c ? now >= o && now < c : now >= o || now < c;   // รองรับเปิดข้ามเที่ยงคืน
+};
+// ร้านเปิดอยู่ไหม: ตั้งเวลาไว้ → ตามเวลา, ไม่ได้ตั้ง → กดเปิดร้าน + เครื่องคนขายยังออนไลน์
+export const isLive = s => !!s && (s.sched_on ? inSchedule(s)
+  : !!(s.is_open && s.last_seen && Date.now() - new Date(s.last_seen).getTime() < SHOP_STALE_MS));
 
 /* ====================== LOCAL STORE ====================== */
 class LocalStore {
@@ -194,7 +203,10 @@ class SupaStore {
 
   async listOpenShops() {
     const since = new Date(Date.now() - SHOP_STALE_MS).toISOString();
-    const shops = this.ok(await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since).order('last_seen', { ascending: false }));
+    let res = await this.sb.from('nfc_shops').select('*')
+      .or(`sched_on.eq.true,and(is_open.eq.true,last_seen.gt.${since})`).order('last_seen', { ascending: false, nullsFirst: false });
+    if (res.error) res = await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since);   // ยังไม่ได้รัน SQL อัปเดต 12
+    const shops = this.ok(res).filter(isLive);
     if (!shops.length) return [];
     const prods = this.ok(await this.sb.from('nfc_products').select('shop').eq('available', true).in('shop', shops.map(s => s.code)));
     return shops.map(s => ({ ...s, menu_count: prods.filter(p => p.shop === s.code).length }));
