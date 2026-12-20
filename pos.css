@@ -568,3 +568,8 @@ details.mgr > summary { -webkit-touch-callout: none; user-select: none; -webkit-
 details.mgr.dragging { position: relative; z-index: 5; scale: 1.03; transition: scale .12s; }
 details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14px 28px -8px rgba(0,0,0,.4); }
 .cat-sorting > details.mgr:not(.dragging) { transition: transform .15s; }
+/* profile sheet (v1.42) */
+.pf-head { display: flex; align-items: center; gap: 16px; margin: 6px 0 14px; }
+.pf-head .avatar.big { width: 84px; height: 84px; flex: none; }
+.pf-wallet { margin-top: 6px; background: #fff; border-radius: 12px; padding: 8px 12px; box-shadow: 0 3px 0 var(--sand); }
+.pf-links { text-align: center; margin-top: 12px; }

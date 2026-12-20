@@ -566,7 +566,7 @@ function vWallet() {
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
     ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด'], ['pick-avatar', '📷', 'เปลี่ยนรูป', 'คนขายเห็นตอนสั่ง'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', 'ชื่อ / ออกจากระบบ']])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -743,6 +743,7 @@ $('#file-pick').addEventListener('change', async e => {
     try {
       const av = await cropImage(f, { size: 240, round: true, title: '📷 จัดรูปของฉัน' }); if (!av) return;
       S.me.avatar = av; saveMe(); renderLoginAvatar();
+      if ($('#pf-av')) $('#pf-av').innerHTML = avatarHtml(av, '🙂');
       if (S.store && S.me.role) await syncAvatar();
       toast('ใส่รูปของฉันแล้ว ✅', 'good');
     } catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
@@ -793,7 +794,7 @@ function vShopInfo() {
     </div>
     ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', 'เวลาเปิด-ปิด', S.shop.sched_on ? schedText(S.shop) : 'กดเปิดเอง'],
              ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', 'Wallet ส่วนตัว ' + fmt(S.personalW?.balance) + ' ฿']])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -803,6 +804,7 @@ function shopInfoSheet() {
       <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้</button>
       ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
     <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
+    <p class="muted" style="font-size:13px;margin-top:-4px">🧑‍🍳 เจ้าของร้าน: <b>${esc(S.me.name || '')}</b> · ชื่อคนแก้ได้ที่ <b>โปรไฟล์</b></p>
     <p class="muted" style="font-size:12px">รหัสร้าน ${esc(S.me.shop)} · ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00)</p>
     <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="save-shopinfo">💾 บันทึก</button></div>`);
 }
@@ -912,7 +914,20 @@ document.addEventListener('click', async e => {
     case 'notify-on': return askNotify();
     case 'notify-test': return notify({ title: '🔔 ทดสอบแจ้งเตือน', body: 'แจ้งเตือนทำงานปกติ 👍', silent: false });
     case 'notify-skip': localStorage.setItem('nfc_notify_skip', '1'); return render();
-    case 'profile': return openProfile();
+    case 'profile': return profileSheet();
+    case 'pf-avatar': S.pickFor = 'avatar'; return $('#file-pick').click();
+    case 'pf-save': {
+      const name = $('#pf-name').value.trim();
+      if (!name) { shake($('#pf-name')); return toast('ใส่ชื่อก่อนนะ 😊'); }
+      S.me.name = name; saveMe(); $('#in-name').value = name;
+      try {
+        if (S.me.role === 'seller') await S.store.updateShop({ owner_name: name });
+        else await S.store.ensureWallet({ id: myWalletId(), name, role: 'buyer' });
+      } catch (err) { return toast(errMsg(err), 'bad'); }
+      closeSheet(); toast('บันทึกชื่อแล้ว ✅', 'good'); return refresh();
+    }
+    case 'pf-logout': closeSheet(); return $('#btn-logout').click();
+    case 'pf-setup': closeSheet(); return openProfile();
     case 'save-job': {
       const title = $('#ej-title').value.trim(), reward = Math.round(+$('#ej-reward').value || 0);
       if (!title) { shake($('#ej-title')); return toast('ใส่ชื่องานก่อนนะ'); }
@@ -1188,3 +1203,16 @@ function zBind(el) {
   document.addEventListener('contextmenu', e => { if (e.target.closest('.mrow, details.mgr > summary')) e.preventDefault(); });
   document.addEventListener('click', e => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
 })();
+
+
+/* ================= profile sheet (v1.42): ชื่อคน แยกจากชื่อร้าน ================= */
+function profileSheet() {
+  const w = S.me.role === 'seller' ? S.personalW : myWallet();
+  openSheet(`<h2>👤 โปรไฟล์ของฉัน</h2>
+    <div class="pf-head"><button class="avatar big" id="pf-av" data-act="pf-avatar" type="button">${avatarHtml(S.me.avatar, '🙂')}</button>
+      <div><small class="muted">แตะรูปเพื่อเปลี่ยน</small><div class="pf-wallet">👛 Wallet ส่วนตัว <b>${fmt(w?.balance)} ฿</b></div></div></div>
+    <label class="field"><span>ชื่อของฉัน (ชื่อคน)</span><input id="pf-name" maxlength="20" value="${esc(S.me.name || '')}" placeholder="เช่น น้องปุ้ย" /></label>
+    <p class="muted" style="font-size:13px;margin-top:-4px">ใช้เป็นชื่อลูกค้าตอนสั่งของ และชื่อเจ้าของร้าน${S.me.role === 'seller' ? ` · ชื่อร้าน “${esc(S.shop?.name || '')}” แก้ที่ <b>ข้อมูลร้าน</b>` : ''}</p>
+    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="pf-save">💾 บันทึก</button></div>
+    <div class="pf-links">${S.store?.mode === 'cloud' ? '<button class="linkbtn" data-act="pf-logout">🚪 ออกจากระบบ</button>' : ''}</div>`);
+}
