@@ -633,6 +633,67 @@ async function saveProduct() {
   catch (err) { toast(errMsg(err), 'bad'); }
 }
 // photo → square, max 360px JPEG (keeps the database small)
+/* ---------- ตัวจัดรูป (cropper): ลากเลื่อน, ซูมสองนิ้ว/ล้อเมาส์/แถบเลื่อน, ได้รูปสี่เหลี่ยมจัตุรัส ---------- */
+function cropImage(file, { size = 360, round = false, title = '✂️ จัดรูป' } = {}) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), img = $('#crop-img'), stage = $('#crop-stage'), range = $('#crop-range');
+    const box = $('#crop'), mask = $('#crop-mask');
+    $('#crop-title').textContent = title; mask.classList.toggle('round', round);
+    const st = { x: 0, y: 0, z: 1, base: 1, w: 0, h: 0, V: 0 };
+    const pointers = new Map(); let pinch = null;
+    const clamp = () => {                         // ห้ามมีขอบว่างในกรอบ
+      const sw = st.w * st.base * st.z, sh = st.h * st.base * st.z;
+      st.x = Math.min(0, Math.max(st.V - sw, st.x)); st.y = Math.min(0, Math.max(st.V - sh, st.y));
+    };
+    const draw = () => { clamp(); img.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.base * st.z})`; range.value = st.z; };
+    const zoomAt = (z, cx = st.V / 2, cy = st.V / 2) => {      // ซูมรอบจุดที่นิ้ว/เมาส์อยู่
+      z = Math.min(4, Math.max(1, z));
+      const k = z / st.z; st.x = cx - (cx - st.x) * k; st.y = cy - (cy - st.y) * k; st.z = z; draw();
+    };
+    const reset = () => { st.z = 1; st.x = (st.V - st.w * st.base) / 2; st.y = (st.V - st.h * st.base) / 2; draw(); };
+    const local = e => { const r = stage.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const down = e => { stage.setPointerCapture(e.pointerId); pointers.set(e.pointerId, local(e));
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: st.z }; } };
+    const move = e => {
+      if (!pointers.has(e.pointerId)) return;
+      const prev = pointers.get(e.pointerId), cur = local(e); pointers.set(e.pointerId, cur);
+      if (pointers.size === 1) { st.x += cur.x - prev.x; st.y += cur.y - prev.y; draw(); }
+      else if (pinch) { const [a, b] = [...pointers.values()]; zoomAt(pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, (a.x + b.x) / 2, (a.y + b.y) / 2); }
+    };
+    const up = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; };
+    const wheel = e => { e.preventDefault(); const p = local(e); zoomAt(st.z * (e.deltaY < 0 ? 1.1 : 1 / 1.1), p.x, p.y); };
+    const onRange = () => zoomAt(+range.value);
+    const cleanup = () => {
+      box.classList.remove('on'); URL.revokeObjectURL(url);
+      stage.removeEventListener('pointerdown', down); stage.removeEventListener('pointermove', move);
+      ['pointerup', 'pointercancel'].forEach(ev => stage.removeEventListener(ev, up));
+      stage.removeEventListener('wheel', wheel); range.removeEventListener('input', onRange);
+      $('#crop-ok').onclick = $('#crop-cancel').onclick = $('#crop-reset').onclick = null;
+    };
+    img.onload = () => {
+      box.classList.add('on');
+      st.V = stage.clientWidth; st.w = img.naturalWidth; st.h = img.naturalHeight;
+      st.base = st.V / Math.min(st.w, st.h);     // ซูม 1 = รูปเต็มกรอบพอดี
+      img.style.width = st.w + 'px'; img.style.height = st.h + 'px';
+      reset();
+      stage.addEventListener('pointerdown', down); stage.addEventListener('pointermove', move);
+      ['pointerup', 'pointercancel'].forEach(ev => stage.addEventListener(ev, up));
+      stage.addEventListener('wheel', wheel, { passive: false }); range.addEventListener('input', onRange);
+    };
+    img.onerror = () => { cleanup(); reject(new Error('อ่านรูปไม่ได้')); };
+    $('#crop-reset').onclick = reset;
+    $('#crop-cancel').onclick = () => { cleanup(); resolve(null); };
+    $('#crop-ok').onclick = () => {
+      const scale = st.base * st.z, sx = -st.x / scale, sy = -st.y / scale, sSize = st.V / scale;
+      const out = Math.round(Math.min(size, sSize));
+      const c = document.createElement('canvas'); c.width = c.height = out;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out, out);
+      ctx.drawImage(img, sx, sy, sSize, sSize, 0, 0, out, out);
+      const data = c.toDataURL('image/jpeg', 0.85); cleanup(); resolve(data);
+    };
+    img.src = url;
+  });
+}
 function resizeImage(file, max = 360) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
@@ -652,7 +713,8 @@ $('#file-pick').addEventListener('change', async e => {
   if (S.pickFor === 'avatar') {
     S.pickFor = null;
     try {
-      S.me.avatar = await resizeImage(f, 240); saveMe(); renderLoginAvatar();
+      const av = await cropImage(f, { size: 240, round: true, title: '📷 จัดรูปของฉัน' }); if (!av) return;
+      S.me.avatar = av; saveMe(); renderLoginAvatar();
       if (S.store && S.me.role) await syncAvatar();
       toast('ใส่รูปของฉันแล้ว ✅', 'good');
     } catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
@@ -660,12 +722,12 @@ $('#file-pick').addEventListener('change', async e => {
   }
   if (S.pickFor === 'logo') {
     S.pickFor = null;
-    try { const logo = await resizeImage(f); await S.store.updateShop({ logo }); sfx.ching(); toast('ใส่โลโก้ร้านแล้ว ✅', 'good'); await refresh(); if ($('#overlay').classList.contains('on')) shopInfoSheet(); }
+    try { const logo = await cropImage(f, { size: 320, round: true, title: '🏪 จัดโลโก้ร้าน' }); if (!logo) return; await S.store.updateShop({ logo }); sfx.ching(); toast('ใส่โลโก้ร้านแล้ว ✅', 'good'); await refresh(); if ($('#overlay').classList.contains('on')) shopInfoSheet(); }
     catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
     return;
   }
   if (!S.editing) return;
-  try { syncForm(); S.editing.image = await resizeImage(f); reopenEditing(); }
+  try { syncForm(); const pic = await cropImage(f, { size: 360, title: '🍽 จัดรูปเมนู' }); if (!pic) return; S.editing.image = pic; reopenEditing(); }
   catch { toast('อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
 });
 // re-render keeps typed values
@@ -690,7 +752,7 @@ function shopStats() {
 const customers = () => S.wallets.filter(w => w.role === 'buyer' && w.id !== buyerWalletId(deviceId));
 function vShopInfo() {
   const till = myWallet(), st = shopStats();
-  return `<div class="hero">
+  return `<div class="shophero">
       <img src="${S.shop.logo || 'assets/icon-192.png'}" alt="">
       <div class="grow"><b>${esc(S.shop.name)}</b><small>${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'}${S.shop.sched_on ? ' · ⏰ ' + schedText(S.shop) : ''}</small></div>
     </div>

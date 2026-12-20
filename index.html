@@ -65,6 +65,19 @@
   <div class="toast" id="toast"></div>
   <input type="file" id="file-pick" accept="image/*" hidden />
 
+  <!-- ===== CROPPER: ลากเลื่อน / ซูม / ครอป ก่อนใช้รูป ===== -->
+  <div class="crop-overlay" id="crop">
+    <div class="crop-box">
+      <h2 id="crop-title">✂️ จัดรูป</h2>
+      <div class="crop-stage" id="crop-stage"><img id="crop-img" alt="" draggable="false" /><div class="crop-mask" id="crop-mask"></div></div>
+      <p class="crop-hint">ลากเพื่อเลื่อน · ใช้สองนิ้วหรือแถบด้านล่างเพื่อซูม</p>
+      <div class="crop-zoom"><span>➖</span><input type="range" id="crop-range" min="1" max="4" step="0.01" value="1" /><span>➕</span></div>
+      <div class="row"><button class="btn ghost" id="crop-cancel" type="button">ยกเลิก</button>
+        <button class="btn ghost" id="crop-reset" type="button">↺</button>
+        <button class="btn green grow" id="crop-ok" type="button">✅ ใช้รูปนี้</button></div>
+    </div>
+  </div>
+
   <script src="version.js"></script>
   <script src="config.js"></script>
   <script type="module" src="pos.js"></script>
