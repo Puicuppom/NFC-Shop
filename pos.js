@@ -270,6 +270,7 @@ function setHTML(el, html) {
 const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 const setSrc = (el, src) => { if (el.getAttribute('src') !== src) el.setAttribute('src', src); };
 function render() {
+  if (S.drag) { S.renderLater = true; return; }   // กำลังลากเรียงเมนู → รอวางก่อน
   if (!S.me.role || (inShop() && !S.tab)) return;
   $('#btn-shops').hidden = !(S.me.role === 'buyer' && S.me.shop);
   if (!inShop()) {
@@ -603,7 +604,7 @@ function vJobsSeller() {
 }
 function vManage() {
   const row = p => `
-      <div class="item ${p.available ? '' : 'item-off'}"><div class="thumb zoomable" data-zoom="${p.id}" role="button" aria-label="ซูมดูรูป">${pic(p)}<span class="zbadge">🔍</span></div>
+      <div class="item mrow ${p.available ? '' : 'item-off'}" data-pid="${p.id}"><div class="thumb zoomable" data-zoom="${p.id}" role="button" aria-label="ซูมดูรูป">${pic(p)}<span class="zbadge">🔍</span></div>
         <div class="body"><b>${esc(p.name)}</b><small>${fmt(p.price)} ฿</small></div>
         <button class="switch ${p.available ? 'on' : ''}" data-avail="${p.id}" role="switch" aria-checked="${p.available}" title="${p.available ? 'กดเพื่อปิดขาย' : 'กดเพื่อเปิดขาย'}">
           <span class="knob"></span><span class="lbl">${p.available ? 'เปิด' : 'ปิด'}</span></button>
@@ -612,6 +613,7 @@ function vManage() {
   S.mgrClosed ||= {};
   const on = S.products.filter(p => p.available).length;
   return `<div class="row mgr-top"><h4 class="grow">🍽 เมนูทั้งหมด <span class="count">${on}/${S.products.length}</span></h4><button class="btn sm" data-act="new-prod">+ เพิ่มเมนู</button></div>
+    ${S.products.length > 1 ? '<p class="hint-drag">✋ กดค้างที่เมนูแล้วลาก เพื่อสลับตำแหน่ง</p>' : ''}
     ${S.products.length ? groups.map(g => {
         const n = g.items.filter(p => p.available).length;
         return `<details class="mgr" data-mcat="${esc(g.cat)}" ${S.mgrClosed[g.cat] ? '' : 'open'}>
@@ -1088,3 +1090,85 @@ function zBind(el) {
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   el.addEventListener('wheel', e => { e.preventDefault(); Z.s *= e.deltaY < 0 ? 1.15 : 1 / 1.15; zClamp(); zApply(); }, { passive: false });
 }
+
+
+/* ================= long-press drag to reorder menu (v1.40) ================= */
+(() => {
+  const HOLD = 420, SLOP = 10;
+  let timer = null, start = null, row = null, list = null, grabDy = 0, lastY = 0, scrollT = null, suppress = false;
+  const pt = e => e.touches ? e.touches[0] || e.changedTouches[0] : e;
+  const isBlocked = t => t.closest('.switch, [data-edit], button');
+  function down(e) {
+    if (S.me.role !== 'seller' || S.tab !== 'manage' || S.drag) return;
+    const r = e.target.closest('.mrow'); if (!r || isBlocked(e.target)) return;
+    if (e.type === 'mousedown' && e.button !== 0) return;
+    const q = pt(e); start = { x: q.clientX, y: q.clientY }; row = r;
+    timer = setTimeout(() => activate(q.clientY), HOLD);
+  }
+  function activate(y) {
+    timer = null; if (!row) return;
+    list = row.parentElement; S.drag = true; suppress = true;
+    navigator.vibrate?.(25);
+    const rect = row.getBoundingClientRect(); grabDy = y - rect.top; lastY = y;
+    row.classList.add('dragging'); list.classList.add('sorting');
+    document.body.classList.add('no-select');
+    scrollT = setInterval(autoScroll, 16);
+  }
+  function move(e) {
+    if (!row) return;
+    const q = pt(e);
+    if (!S.drag) {   // ยังไม่ครบเวลา: ขยับนิ้วเยอะ = ตั้งใจเลื่อนจอ → ยกเลิก
+      if (Math.hypot(q.clientX - start.x, q.clientY - start.y) > SLOP) cancel();
+      return;
+    }
+    e.preventDefault(); lastY = q.clientY; place();
+  }
+  function place() {
+    row.style.transform = '';
+    const sibs = [...list.querySelectorAll(':scope > .mrow')];
+    const i = sibs.indexOf(row);
+    const prev = sibs[i - 1], next = sibs[i + 1];
+    const top = lastY - grabDy;
+    if (prev && top < prev.getBoundingClientRect().top + prev.offsetHeight / 2) list.insertBefore(row, prev);
+    else if (next && top + row.offsetHeight > next.getBoundingClientRect().top + next.offsetHeight / 2) list.insertBefore(next, row);
+    row.style.transform = `translateY(${top - row.getBoundingClientRect().top}px)`;
+  }
+  function autoScroll() {
+    const m = $('#main'), r = m.getBoundingClientRect(), edge = 70;
+    let v = 0;
+    if (lastY < r.top + edge) v = -Math.ceil((r.top + edge - lastY) / 6);
+    else if (lastY > r.bottom - edge) v = Math.ceil((lastY - (r.bottom - edge)) / 6);
+    if (v) { m.scrollTop += v; place(); }
+  }
+  function cancel() { clearTimeout(timer); timer = null; row = null; start = null; }
+  async function up() {
+    clearTimeout(timer); timer = null;
+    if (!S.drag) { row = null; return; }
+    clearInterval(scrollT);
+    const ids = [...list.querySelectorAll(':scope > .mrow')].map(el => +el.dataset.pid);
+    row.classList.remove('dragging'); row.style.transform = ''; list.classList.remove('sorting');
+    document.body.classList.remove('no-select');
+    row = null; list = null;
+    setTimeout(() => { suppress = false; }, 50);
+    // ลำดับใหม่ทั้งร้าน: แทนที่เมนูของหมวดนี้ด้วยลำดับที่ลาก
+    const set = new Set(ids), all = [...S.products].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id);
+    let k = 0; const order = all.map(p => set.has(p.id) ? ids[k++] : p.id);
+    const changed = order.map((id, i) => ({ id, sort: i })).filter(({ id, sort }) => S.products.find(p => p.id === id)?.sort !== sort);
+    order.forEach((id, i) => { const p = S.products.find(x => x.id === id); if (p) p.sort = i; });
+    S.products.sort((a, b) => a.sort - b.sort);
+    S.drag = false;
+    if (changed.length) {
+      try { await S.store.reorderProducts(changed); sfx.tap(); toast('จัดลำดับเมนูแล้ว ✅', 'good'); }
+      catch (err) { toast(errMsg(err), 'bad'); }
+    }
+    S.renderLater = false; await refresh();
+  }
+  document.addEventListener('touchstart', down, { passive: true });
+  document.addEventListener('touchmove', move, { passive: false });
+  document.addEventListener('touchend', up); document.addEventListener('touchcancel', up);
+  document.addEventListener('mousedown', down);
+  document.addEventListener('mousemove', e => { if (row) move(e); });
+  document.addEventListener('mouseup', up);
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.mrow')) e.preventDefault(); });
+  document.addEventListener('click', e => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
+})();

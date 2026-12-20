@@ -70,6 +70,7 @@ class LocalStore {
     this.write(db);
   }
   async deleteProduct(id) { const db = this.db(); db.products = db.products.filter(p => p.id !== id); this.write(db); }
+  async reorderProducts(list) { const db = this.db(); list.forEach(({ id, sort }) => { const p = db.products.find(x => x.id === id); if (p) p.sort = sort; }); this.write(db); }
 
   async ensureWallet({ id, name, role }) {
     const db = this.db();
@@ -237,6 +238,7 @@ class SupaStore {
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
   }
   async deleteProduct(id) { this.ok(await this.sb.from('nfc_products').delete().eq('id', id)); }
+  async reorderProducts(list) { (await Promise.all(list.map(({ id, sort }) => this.sb.from('nfc_products').update({ sort }).eq('id', id)))).forEach(r => this.ok(r)); }
 
   async ensureWallet({ id, name, role }) {
     return this.ok(await this.sb.rpc('nfc_ensure_wallet', { p_id: id, p_shop: this.shop, p_name: name, p_role: role }));

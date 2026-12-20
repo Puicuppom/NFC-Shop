@@ -555,3 +555,9 @@ h4 .count { background: var(--red); }
 .thumb.zoomable { position: relative; cursor: zoom-in; }
 .thumb.zoomable:active { transform: scale(.94); }
 .thumb .zbadge { position: absolute; right: 2px; bottom: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+/* drag reorder (v1.40) */
+.hint-drag { margin: -6px 0 10px; font-size: 13px; color: var(--muted); }
+.mrow { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.mrow.dragging { position: relative; z-index: 5; transform-origin: center; box-shadow: 0 14px 28px -8px rgba(0,0,0,.35); outline: 3px solid var(--red); scale: 1.03; transition: scale .12s, box-shadow .12s; }
+.list.sorting .mrow:not(.dragging) { transition: transform .15s; }
+body.no-select, body.no-select * { user-select: none !important; -webkit-user-select: none !important; }
