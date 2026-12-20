@@ -656,20 +656,13 @@ async function saveProduct() {
   if (!e.name.trim()) { shake($('#p-name')); return toast('ใส่ชื่อเมนูก่อนนะ'); }
   if (!(price >= 0) || e.price === '') { shake($('#p-price')); return toast('ใส่ราคาก่อนนะ'); }
   const row = { name: e.name.trim(), price, category: e.category.trim() || 'ทั่วไป', emoji: e.emoji, image: e.image, available: e.available };
-  if ('image_hd' in e) row.image_hd = e.image_hd;
   if (e.id) row.id = e.id;
   try { await S.store.upsertProduct(row); closeSheet(); toast('บันทึกเมนูแล้ว ✅', 'good'); await refresh(); }
-  catch (err) {
-    if (String(err?.message || err).includes('image_hd')) {   // ยังไม่ได้รัน SQL อัปเดต 15 → บันทึกแบบรูปปกติไปก่อน
-      delete row.image_hd;
-      try { await S.store.upsertProduct(row); closeSheet(); toast('บันทึกแล้ว (รูปซูมชัดต้องรัน SQL อัปเดต 15)', 'good'); return refresh(); } catch (e2) { err = e2; }
-    }
-    toast(errMsg(err), 'bad');
-  }
+  catch (err) { toast(errMsg(err), 'bad'); }
 }
 // photo → square, max 360px JPEG (keeps the database small)
 /* ---------- ตัวจัดรูป (cropper): ลากเลื่อน, ซูมสองนิ้ว/ล้อเมาส์/แถบเลื่อน, ได้รูปสี่เหลี่ยมจัตุรัส ---------- */
-function cropImage(file, { size = 360, round = false, title = '✂️ จัดรูป', hd = 0 } = {}) {
+function cropImage(file, { size = 360, round = false, title = '✂️ จัดรูป' } = {}) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file), img = $('#crop-img'), stage = $('#crop-stage'), range = $('#crop-range');
     const box = $('#crop'), mask = $('#crop-mask');
@@ -720,17 +713,11 @@ function cropImage(file, { size = 360, round = false, title = '✂️ จัด�
     $('#crop-cancel').onclick = () => { cleanup(); resolve(null); };
     $('#crop-ok').onclick = () => {
       const scale = st.base * st.z, sx = -st.x / scale, sy = -st.y / scale, sSize = st.V / scale;
-      const render = (max, q) => {
-        const out = Math.round(Math.min(max, sSize));
-        const c = document.createElement('canvas'); c.width = c.height = out;
-        const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out, out);
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, sx, sy, sSize, sSize, 0, 0, out, out);
-        return c.toDataURL('image/jpeg', q);
-      };
-      const data = render(size, 0.85);
-      const big = hd ? render(hd, 0.82) : null;   // รูปละเอียดสำหรับซูม (โหลดเฉพาะตอนกดซูม)
-      cleanup(); resolve(hd ? { img: data, hd: big } : data);
+      const out = Math.round(Math.min(size, sSize));
+      const c = document.createElement('canvas'); c.width = c.height = out;
+      const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out, out);
+      ctx.drawImage(img, sx, sy, sSize, sSize, 0, 0, out, out);
+      const data = c.toDataURL('image/jpeg', 0.85); cleanup(); resolve(data);
     };
     img.src = url;
   });
@@ -769,7 +756,7 @@ $('#file-pick').addEventListener('change', async e => {
     return;
   }
   if (!S.editing) return;
-  try { syncForm(); const pic = await cropImage(f, { size: 360, hd: 1280, title: '🍽 จัดรูปเมนู' }); if (!pic) return; S.editing.image = pic.img; S.editing.image_hd = pic.hd; reopenEditing(); }
+  try { syncForm(); const pic = await cropImage(f, { size: 360, title: '🍽 จัดรูปเมนู' }); if (!pic) return; S.editing.image = pic; reopenEditing(); }
   catch { toast('อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
 });
 // re-render keeps typed values
@@ -898,7 +885,7 @@ document.addEventListener('click', async e => {
   if (d.avail) { const p = product(+d.avail); await S.store.upsertProduct({ id: p.id, available: !p.available }); return refresh(); }
   if (d.edit) return productSheet(product(+d.edit));
   if (d.newin !== undefined) { e.preventDefault(); return productSheet(null, { name: '', price: '', category: d.newin, emoji: '🍗', image: null, available: true }); }
-  if (d.emoji && S.editing) { syncForm(); S.editing.emoji = d.emoji; S.editing.image = null; S.editing.image_hd = null; return reopenEditing(); }
+  if (d.emoji && S.editing) { syncForm(); S.editing.emoji = d.emoji; S.editing.image = null; return reopenEditing(); }
 
   switch (d.act) {
     case 'close': return closeSheet();
@@ -972,7 +959,7 @@ document.addEventListener('click', async e => {
     case 'pick-avatar': S.pickFor = 'avatar'; return $('#file-pick').click();
     case 'pick-logo': S.pickFor = 'logo'; return $('#file-pick').click();
     case 'rm-logo': await S.store.updateShop({ logo: null }); toast('กลับไปใช้โลโก้ NFC แล้ว'); await refresh(); return shopInfoSheet();
-    case 'rm-img': syncForm(); S.editing.image = null; S.editing.image_hd = null; return reopenEditing();
+    case 'rm-img': syncForm(); S.editing.image = null; return reopenEditing();
     case 'save-prod': return saveProduct();
     case 'del-prod':
       if (!confirm(`ลบเมนู “${S.editing.name}”?`)) return;
@@ -1072,12 +1059,8 @@ function openZoom(id) {
         : p.available ? `<button class="btn" data-zadd="${p.id}">+ ใส่ตะกร้า${S.cart[p.id] ? ` (${S.cart[p.id]})` : ''}</button>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
     <div class="zoom-hint">ถ่าง 2 นิ้ว หรือแตะ 2 ครั้งเพื่อซูม</div>`;
   el.classList.add('on'); zApply();
-  if (p.image) S.store.getProductHd?.(p.id).then(hd => {
-    const im = $('#zoom-img');
-    if (hd && Z.pid === id && im?.tagName === 'IMG') { const pre = new Image(); pre.onload = () => { if (Z.pid === id) im.src = hd; }; pre.src = hd; }
-  }).catch(() => {});
 }
-function closeZoom() { $('#zoom')?.classList.remove('on'); Z.pid = null; }
+function closeZoom() { $('#zoom')?.classList.remove('on'); }
 function zBind(el) {
   el.addEventListener('click', e => {
     if (e.target.closest('[data-zclose]') || e.target === el) return closeZoom();

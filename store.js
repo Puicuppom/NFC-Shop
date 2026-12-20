@@ -63,7 +63,6 @@ class LocalStore {
   async heartbeat(code = this.shop) { const db = this.db(); if (db.shops[code]) { db.shops[code].last_seen = nowIso(); this.write(db, true); } }
 
   async listProducts() { return this.db().products.filter(p => p.shop === this.shop).sort((a, b) => a.sort - b.sort || a.id - b.id); }
-  async getProductHd(id) { return this.db().products.find(p => p.id === id)?.image_hd || null; }
   async upsertProduct(p) {
     const db = this.db();
     if (p.id) Object.assign(db.products.find(x => x.id === p.id), p);
@@ -231,9 +230,7 @@ class SupaStore {
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
-  // ไม่ดึง image_hd (รูปละเอียด) ในรายการ — โหลดเฉพาะตอนซูม
-  async listProducts() { return this.ok(await this.sb.from('nfc_products').select('id,shop,name,price,category,emoji,image,available,sort,created_at').eq('shop', this.shop).order('sort').order('id')); }
-  async getProductHd(id) { const { data, error } = await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle(); return error ? null : data?.image_hd || null; }
+  async listProducts() { return this.ok(await this.sb.from('nfc_products').select('*').eq('shop', this.shop).order('sort').order('id')); }
   async upsertProduct(p) {
     const { id, created_at, ...row } = p;   // id is GENERATED ALWAYS – never send it in an update
     row.shop = this.shop;
