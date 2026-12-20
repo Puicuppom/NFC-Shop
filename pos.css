@@ -529,3 +529,6 @@ h4 .count { background: var(--head); }
 h4 .count { background: var(--red); }
 .mgr-top { margin-bottom: 14px; }
 .mgr-top h4 { margin: 4px 0; }
+/* own shop in buyer list (v1.38) */
+.shopcard.mine { opacity: .6; background: #f7efe6; box-shadow: 0 4px 0 var(--sand); }
+.minepill { font-size: 12px; font-weight: 600; background: var(--sand); color: var(--ink); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }

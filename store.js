@@ -103,6 +103,7 @@ class LocalStore {
     const db = this.db();
     const shop = db.shops[this.shop];
     if (!isLive(shop)) throw new Error('SHOP_CLOSED');
+    if (shop.owner_device && buyerId === 'buyer:' + shop.owner_device) throw new Error('OWN_SHOP');
     const w = db.wallets.find(x => x.id === buyerId);
     if (!w) throw new Error('NO_WALLET');
     const unpaid = db.orders.filter(o => o.buyer_id === buyerId && UNPAID.includes(o.status)).reduce((s, o) => s + o.total, 0);

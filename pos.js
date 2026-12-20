@@ -28,6 +28,7 @@ const S = {
   seenOrders: null,
 };
 const mySellerShop = () => 'S' + deviceId.replace(/-/g, '').slice(0, 7).toUpperCase();
+const isMyShop = sh => !!sh && (sh.code === mySellerShop() || sh.owner_device === deviceId || (typeof sh === 'string' && sh === mySellerShop()));
 const myWalletId = () => S.me.role === 'seller' ? shopWalletId(S.me.shop) : buyerWalletId(deviceId);
 const myWallet = () => S.myW;
 const shopLive = s => isLive(s);
@@ -70,6 +71,7 @@ function errMsg(e) {
   if (m.includes('NOT_ENOUGH')) return 'เงินใน Wallet ไม่พอ 😢';
   if (m.includes('NO_WALLET')) return 'ไม่พบ Wallet';
   if (m.includes('SHOP_CLOSED')) return 'ร้านปิดแล้ว สั่งไม่ได้ 🔒';
+  if (m.includes('OWN_SHOP')) return 'ซื้อของร้านตัวเองไม่ได้นะ 🙅';
   if (m.includes('NOT_BILLING')) return 'ลูกค้ายังไม่ได้กดเรียกเก็บเงิน';
   return 'เกิดข้อผิดพลาด: ' + m;
 }
@@ -129,6 +131,7 @@ async function enter() {
   showMode();
 }
 async function enterShop(code, silent) {
+  if (code && code === mySellerShop()) { if (!silent) { sfx.bad(); toast('ซื้อของร้านตัวเองไม่ได้นะ 🙅 เลือกร้านอื่น', 'bad'); } code = null; }
   S.me.shop = code || null; saveMe();
   S.store.setShop(S.me.shop);
   await S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' });
@@ -168,6 +171,7 @@ async function refresh() {
   if (refreshing) { again = true; return; }
   refreshing = true;
   try {
+    if (S.me.role === 'buyer' && S.shop && isMyShop(S.shop)) { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; toast('ซื้อของร้านตัวเองไม่ได้นะ 🙅', 'bad'); }
     if (!inShop()) {
       const [openShops, myW, txns] = await Promise.all([S.store.listOpenShops(), S.store.getWallet(myWalletId()), S.store.listTxns(myWalletId())]);
       Object.assign(S, { openShops, myW, txns, shop: null, products: [], orders: [], wallets: [] });
@@ -396,14 +400,14 @@ function prodCard(p, cart) {
 
 /* ================= BUYER ================= */
 function vShops() {
-  const shops = [...S.openShops].sort((a, b) => a.name.localeCompare(b.name, 'th'));
+  const shops = [...S.openShops].sort((a, b) => (isMyShop(a) - isMyShop(b)) || a.name.localeCompare(b.name, 'th'));
   return `<h2>🏪 ร้านที่เปิดอยู่ตอนนี้</h2>
     <p class="muted">สวัสดี ${esc(S.me.name)} 👋 เลือกร้านที่อยากไปซื้อได้เลย · 👛 ${fmt(myWallet()?.balance)} ฿</p>
     ${shops.length ? `<div class="list">${shops.map(sh => `
-      <button class="shopcard" data-shop="${esc(sh.code)}">
+      <button class="shopcard${isMyShop(sh) ? ' mine' : ''}" ${isMyShop(sh) ? 'data-act="own-shop"' : `data-shop="${esc(sh.code)}"`}>
         <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
         <div class="body"><b>${esc(sh.name)}</b><small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small></div>
-        <span class="openpill">🟢 เปิดอยู่${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)} น.</small>` : ''}</span></button>`).join('')}</div>`
+        ${isMyShop(sh) ? '<span class="minepill">🧑‍🍳 ร้านของคุณ</span>' : `<span class="openpill">🟢 เปิดอยู่${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)} น.</small>` : ''}</span>`}</button>`).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}`;
 }
 function closedBanner() {
@@ -875,6 +879,7 @@ document.addEventListener('click', async e => {
     case 'close': return closeSheet();
     case 'open-shop': return setShopOpen(true);
     case 'close-shop': if (confirm('ปิดร้านตอนนี้? คนซื้อจะสั่งเพิ่มไม่ได้')) return setShopOpen(false); return;
+    case 'own-shop': sfx.bad(); return toast('นี่คือร้านของคุณเอง ซื้อเองไม่ได้นะ 🙅 สลับเป็น “ขาย” เพื่อจัดการร้าน', 'bad');
     case 'pick-shop': return $('#btn-shops').click();
     case 'open-cart': return cartSheet();
     case 'sheet-shopinfo': return shopInfoSheet();
