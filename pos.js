@@ -582,18 +582,24 @@ function vJobsSeller() {
 function vManage() {
   const row = p => `
       <div class="item ${p.available ? '' : 'item-off'}"><div class="thumb">${pic(p)}</div>
-        <div class="body"><b>${esc(p.name)}</b><small>${esc(p.category || 'ทั่วไป')} · ${fmt(p.price)} ฿</small></div>
+        <div class="body"><b>${esc(p.name)}</b><small>${fmt(p.price)} ฿</small></div>
         <button class="switch ${p.available ? 'on' : ''}" data-avail="${p.id}" role="switch" aria-checked="${p.available}" title="${p.available ? 'กดเพื่อปิดขาย' : 'กดเพื่อเปิดขาย'}">
           <span class="knob"></span><span class="lbl">${p.available ? 'เปิด' : 'ปิด'}</span></button>
         <button class="btn sm" data-edit="${p.id}">แก้ไข</button></div>`;
-  const on = S.products.filter(p => p.available), off = S.products.filter(p => !p.available);
-  return `<div class="row"><h2 class="grow">🍽 จัดการเมนู</h2><button class="btn" data-act="new-prod">+ เพิ่มเมนู</button></div>
-    ${S.products.length ? `
-      <h3>🟢 เปิดขาย (${on.length})</h3>
-      ${on.length ? `<div class="list">${on.map(row).join('')}</div>` : '<p class="muted">ยังไม่มีเมนูที่เปิดขาย</p>'}
-      ${off.length ? `<h3 class="muted">⚪ ปิดขาย (${off.length})</h3><div class="list">${off.map(row).join('')}</div>` : ''}`
+  const groups = menuGroups();   // หมวดเดียวกับหน้าลูกค้า: เปิดขายก่อน ปิดขายท้ายหมวด
+  S.mgrClosed ||= {};
+  const on = S.products.filter(p => p.available).length;
+  return `<div class="row"><h4 class="grow">🍽 เมนูทั้งหมด <span class="count">${on}/${S.products.length}</span></h4><button class="btn sm" data-act="new-prod">+ เพิ่มเมนู</button></div>
+    ${S.products.length ? groups.map(g => {
+        const n = g.items.filter(p => p.available).length;
+        return `<details class="mgr" data-mcat="${esc(g.cat)}" ${S.mgrClosed[g.cat] ? '' : 'open'}>
+          <summary><span class="grow">${esc(g.cat)}</span><small>${n}/${g.items.length} เปิดขาย</small>
+            <button class="btn sm ghost" data-newin="${esc(g.cat)}">+ เพิ่ม</button></summary>
+          <div class="list">${g.items.map(row).join('')}</div></details>`; }).join('')
       : `<div class="empty"><div class="big">🍽️</div>ยังไม่มีเมนู กด “+ เพิ่มเมนู” เลย</div>`}`;
 }
+// จำว่าหมวดไหนพับไว้ (รีเฟรชแล้วไม่เด้งเปิดเอง)
+document.addEventListener('toggle', e => { const d = e.target; if (d.matches?.('details.mgr')) S.mgrClosed[d.dataset.mcat] = !d.open; }, true);
 function productSheet(p, draft) {
   S.editing = draft || (p ? { ...p } : { name: '', price: '', category: S.cat !== 'ทั้งหมด' ? S.cat : '', emoji: '🍗', image: null, available: true });
   const e = S.editing;
@@ -850,6 +856,7 @@ document.addEventListener('click', async e => {
   }
   if (d.avail) { const p = product(+d.avail); await S.store.upsertProduct({ id: p.id, available: !p.available }); return refresh(); }
   if (d.edit) return productSheet(product(+d.edit));
+  if (d.newin !== undefined) { e.preventDefault(); return productSheet(null, { name: '', price: '', category: d.newin, emoji: '🍗', image: null, available: true }); }
   if (d.emoji && S.editing) { syncForm(); S.editing.emoji = d.emoji; S.editing.image = null; return reopenEditing(); }
 
   switch (d.act) {
