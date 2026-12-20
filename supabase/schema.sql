@@ -630,3 +630,7 @@ begin
 end $$;
 revoke execute on function public.nfc_place_order from public, anon;
 grant  execute on function public.nfc_place_order to authenticated;
+
+-- ===== อัปเดต 15 =====
+-- NFC Shop · อัปเดต 15: เก็บรูปเมนูความละเอียดสูงไว้สำหรับซูม (รันซ้ำได้)
+alter table public.nfc_products add column if not exists image_hd text;   -- รูปละเอียด ~1280px โหลดเฉพาะตอนกดซูม
