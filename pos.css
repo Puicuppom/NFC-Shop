@@ -527,3 +527,5 @@ h4 .count { background: var(--head); }
 .top::before { content: ''; position: absolute; z-index: -1; right: 18%; top: -60px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.12); }
 .top::after { content: ''; position: absolute; z-index: -1; left: 38%; bottom: -40px; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,255,255,.08); }
 h4 .count { background: var(--red); }
+.mgr-top { margin-bottom: 14px; }
+.mgr-top h4 { margin: 4px 0; }

@@ -601,7 +601,7 @@ function vManage() {
   const groups = menuGroups();   // หมวดเดียวกับหน้าลูกค้า: เปิดขายก่อน ปิดขายท้ายหมวด
   S.mgrClosed ||= {};
   const on = S.products.filter(p => p.available).length;
-  return `<div class="row"><h4 class="grow">🍽 เมนูทั้งหมด <span class="count">${on}/${S.products.length}</span></h4><button class="btn sm" data-act="new-prod">+ เพิ่มเมนู</button></div>
+  return `<div class="row mgr-top"><h4 class="grow">🍽 เมนูทั้งหมด <span class="count">${on}/${S.products.length}</span></h4><button class="btn sm" data-act="new-prod">+ เพิ่มเมนู</button></div>
     ${S.products.length ? groups.map(g => {
         const n = g.items.filter(p => p.available).length;
         return `<details class="mgr" data-mcat="${esc(g.cat)}" ${S.mgrClosed[g.cat] ? '' : 'open'}>
