@@ -115,7 +115,8 @@ class LocalStore {
   async confirmPayment(id) {
     const db = this.db();
     const o = db.orders.find(x => x.id === id);
-    if (!o || !UNPAID.includes(o.status)) return;
+    if (!o) return;
+    if (o.status !== 'billing') throw new Error('NOT_BILLING');   // รับเงินได้หลังลูกค้ากดเรียกเก็บเงินเท่านั้น
     const w = db.wallets.find(x => x.id === o.buyer_id);
     if (!w) throw new Error('NO_WALLET');
     if (w.balance < o.total) throw new Error('NOT_ENOUGH');

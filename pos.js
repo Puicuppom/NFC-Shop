@@ -70,6 +70,7 @@ function errMsg(e) {
   if (m.includes('NOT_ENOUGH')) return 'เงินใน Wallet ไม่พอ 😢';
   if (m.includes('NO_WALLET')) return 'ไม่พบ Wallet';
   if (m.includes('SHOP_CLOSED')) return 'ร้านปิดแล้ว สั่งไม่ได้ 🔒';
+  if (m.includes('NOT_BILLING')) return 'ลูกค้ายังไม่ได้กดเรียกเก็บเงิน';
   return 'เกิดข้อผิดพลาด: ' + m;
 }
 
@@ -567,7 +568,7 @@ function vIncoming() {
     ${jobs ? `<button class="strip info" data-act="go-jobs"><span>💪 มีงานรอตรวจ ${jobs} งาน</span><b>ไปตรวจ ›</b></button>` : ''}
     ${section('🧾 เรียกเก็บเงิน', billing, o => `<button class="btn sm green grow" data-confirm="${o.id}">✅ ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)}
     ${section('🍳 ต้องทำ', ordered, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm green grow" data-serve="${o.id}">🍽 ทำเสร็จ เสิร์ฟ</button>`)}
-    ${section('🍽 เสิร์ฟแล้ว รอเก็บเงิน', served, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm blue grow" data-confirm="${o.id}">💵 รับเงิน ${fmt(o.total)} ฿</button>`)}
+    ${section('🍽 เสิร์ฟแล้ว รอลูกค้าเรียกเก็บเงิน', served, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><small class="muted grow">⏳ รอลูกค้ากด “เรียกเก็บเงิน”</small>`)}
     ${empty ? `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์${shopLive(S.shop) ? ' รอลูกค้าอยู่นะ' : ''}</div>` : ''}
     ${foldList('เสร็จแล้ววันนี้', doneToday)}`;
 }
@@ -847,7 +848,7 @@ document.addEventListener('click', async e => {
   if (d.bill) { await S.store.setOrderStatus(+d.bill, 'billing'); sfx.tap(); toast('🧾 เรียกเก็บเงินแล้ว รอคนขายยืนยันนะ'); return refresh(); }
   if (d.confirm) {
     try { await S.store.confirmPayment(+d.confirm); sfx.ching(); toast('✅ รับเงินแล้ว เงินเข้าลิ้นชักร้าน', 'good'); }
-    catch (err) { sfx.bad(); toast(errMsg(err) + ' (ลูกค้าต้องเติมเงินก่อน)', 'bad'); }
+    catch (err) { sfx.bad(); toast(errMsg(err) + (String(err.message).includes('NOT_ENOUGH') ? ' (ลูกค้าต้องหาเงินเพิ่มก่อน)' : ''), 'bad'); }
     return refresh();
   }
   if (d.cancel) {
