@@ -561,3 +561,10 @@ h4 .count { background: var(--red); }
 .mrow.dragging { position: relative; z-index: 5; transform-origin: center; box-shadow: 0 14px 28px -8px rgba(0,0,0,.35); outline: 3px solid var(--red); scale: 1.03; transition: scale .12s, box-shadow .12s; }
 .list.sorting .mrow:not(.dragging) { transition: transform .15s; }
 body.no-select, body.no-select * { user-select: none !important; -webkit-user-select: none !important; }
+/* category drag (v1.41) */
+details.mgr > summary { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.cat-sorting > details.mgr > .list { display: none; }
+.cat-sorting > details.mgr { margin-bottom: 10px; }
+details.mgr.dragging { position: relative; z-index: 5; scale: 1.03; transition: scale .12s; }
+details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14px 28px -8px rgba(0,0,0,.4); }
+.cat-sorting > details.mgr:not(.dragging) { transition: transform .15s; }

@@ -613,7 +613,7 @@ function vManage() {
   S.mgrClosed ||= {};
   const on = S.products.filter(p => p.available).length;
   return `<div class="row mgr-top"><h4 class="grow">🍽 เมนูทั้งหมด <span class="count">${on}/${S.products.length}</span></h4><button class="btn sm" data-act="new-prod">+ เพิ่มเมนู</button></div>
-    ${S.products.length > 1 ? '<p class="hint-drag">✋ กดค้างที่เมนูแล้วลาก เพื่อสลับตำแหน่ง</p>' : ''}
+    ${S.products.length > 1 ? '<p class="hint-drag">✋ กดค้างที่เมนูหรือหัวหมวดแล้วลาก เพื่อสลับตำแหน่ง</p>' : ''}
     ${S.products.length ? groups.map(g => {
         const n = g.items.filter(p => p.available).length;
         return `<details class="mgr" data-mcat="${esc(g.cat)}" ${S.mgrClosed[g.cat] ? '' : 'open'}>
@@ -1100,7 +1100,9 @@ function zBind(el) {
   const isBlocked = t => t.closest('.switch, [data-edit], button');
   function down(e) {
     if (S.me.role !== 'seller' || S.tab !== 'manage' || S.drag) return;
-    const r = e.target.closest('.mrow'); if (!r || isBlocked(e.target)) return;
+    if (isBlocked(e.target)) return;
+    const sum = e.target.closest('details.mgr > summary');
+    const r = sum ? sum.parentElement : e.target.closest('.mrow'); if (!r) return;
     if (e.type === 'mousedown' && e.button !== 0) return;
     const q = pt(e); start = { x: q.clientX, y: q.clientY }; row = r;
     timer = setTimeout(() => activate(q.clientY), HOLD);
@@ -1109,7 +1111,13 @@ function zBind(el) {
     timer = null; if (!row) return;
     list = row.parentElement; S.drag = true; suppress = true;
     navigator.vibrate?.(25);
-    const rect = row.getBoundingClientRect(); grabDy = y - rect.top; lastY = y;
+    if (row.matches('details.mgr')) {             // ลากหมวด: พับทุกหมวดชั่วคราวให้ลากง่าย
+      const before = row.getBoundingClientRect().top;
+      list.classList.add('cat-sorting');
+      const after = row.getBoundingClientRect().top;
+      $('#main').scrollTop += after - before;     // ให้หมวดที่จับอยู่ใต้นิ้วเหมือนเดิม
+    }
+    const rect = row.getBoundingClientRect(); grabDy = Math.min(y - rect.top, rect.height - 4); lastY = y;
     row.classList.add('dragging'); list.classList.add('sorting');
     document.body.classList.add('no-select');
     scrollT = setInterval(autoScroll, 16);
@@ -1125,7 +1133,7 @@ function zBind(el) {
   }
   function place() {
     row.style.transform = '';
-    const sibs = [...list.querySelectorAll(':scope > .mrow')];
+    const sibs = [...list.querySelectorAll(row.matches('details.mgr') ? ':scope > details.mgr' : ':scope > .mrow')];
     const i = sibs.indexOf(row);
     const prev = sibs[i - 1], next = sibs[i + 1];
     const top = lastY - grabDy;
@@ -1145,7 +1153,15 @@ function zBind(el) {
     clearTimeout(timer); timer = null;
     if (!S.drag) { row = null; return; }
     clearInterval(scrollT);
-    const ids = [...list.querySelectorAll(':scope > .mrow')].map(el => +el.dataset.pid);
+    const isCat = row.matches('details.mgr');
+    let ids;
+    if (isCat) {                                  // ลำดับหมวดใหม่ → เรียงเมนูทั้งร้านตามหมวด
+      const cats = [...list.querySelectorAll(':scope > details.mgr')].map(el => el.dataset.mcat);
+      const cur = [...S.products].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id - b.id);
+      ids = cats.flatMap(c => cur.filter(p => (p.category || 'ทั่วไป') === c).map(p => p.id));
+      cur.forEach(p => { if (!ids.includes(p.id)) ids.push(p.id); });
+      list.classList.remove('cat-sorting');
+    } else ids = [...list.querySelectorAll(':scope > .mrow')].map(el => +el.dataset.pid);
     row.classList.remove('dragging'); row.style.transform = ''; list.classList.remove('sorting');
     document.body.classList.remove('no-select');
     row = null; list = null;
@@ -1158,7 +1174,7 @@ function zBind(el) {
     S.products.sort((a, b) => a.sort - b.sort);
     S.drag = false;
     if (changed.length) {
-      try { await S.store.reorderProducts(changed); sfx.tap(); toast('จัดลำดับเมนูแล้ว ✅', 'good'); }
+      try { await S.store.reorderProducts(changed); sfx.tap(); toast(isCat ? 'จัดลำดับหมวดแล้ว ✅' : 'จัดลำดับเมนูแล้ว ✅', 'good'); }
       catch (err) { toast(errMsg(err), 'bad'); }
     }
     S.renderLater = false; await refresh();
@@ -1169,6 +1185,6 @@ function zBind(el) {
   document.addEventListener('mousedown', down);
   document.addEventListener('mousemove', e => { if (row) move(e); });
   document.addEventListener('mouseup', up);
-  document.addEventListener('contextmenu', e => { if (e.target.closest('.mrow')) e.preventDefault(); });
+  document.addEventListener('contextmenu', e => { if (e.target.closest('.mrow, details.mgr > summary')) e.preventDefault(); });
   document.addEventListener('click', e => { if (suppress) { e.stopPropagation(); e.preventDefault(); } }, true);
 })();
