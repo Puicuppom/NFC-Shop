@@ -597,7 +597,7 @@ function vManage() {
         <div class="body"><b>${esc(p.name)}</b><small>${fmt(p.price)} ฿</small></div>
         <button class="switch ${p.available ? 'on' : ''}" data-avail="${p.id}" role="switch" aria-checked="${p.available}" title="${p.available ? 'กดเพื่อปิดขาย' : 'กดเพื่อเปิดขาย'}">
           <span class="knob"></span><span class="lbl">${p.available ? 'เปิด' : 'ปิด'}</span></button>
-        <button class="btn sm" data-edit="${p.id}">แก้ไข</button></div>`;
+        <button class="btn sm soft" data-edit="${p.id}">แก้ไข</button></div>`;
   const groups = menuGroups();   // หมวดเดียวกับหน้าลูกค้า: เปิดขายก่อน ปิดขายท้ายหมวด
   S.mgrClosed ||= {};
   const on = S.products.filter(p => p.available).length;

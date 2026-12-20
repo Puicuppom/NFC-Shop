@@ -483,3 +483,24 @@ h4 .count { background: var(--red); color: #fff; border-radius: 10px; font-size:
 .cathead { background: var(--red); color: #fff; border-left: 0; border-radius: 14px; padding: 7px 14px; box-shadow: 0 3px 0 var(--red-d); font-size: 17px; margin: 16px 0 8px; }
 .cathead small { color: rgba(255,255,255,.9); background: rgba(0,0,0,.15); border-radius: 10px; padding: 1px 8px; font-size: 12px; }
 .shopcard { animation: none; }
+
+/* ================= calmer palette (v1.36): red only for the header + primary actions ================= */
+:root { --head: #3a2b24; --head-d: #241a15; }
+/* category headers: solid dark brown instead of red */
+.mgr summary, .cathead { background: var(--head); box-shadow: 0 3px 0 var(--head-d); }
+.mgr summary small, .cathead small { background: rgba(255,255,255,.14); color: rgba(255,255,255,.9); }
+.mgr summary .btn { background: #fff; color: var(--head); box-shadow: 0 2px 0 rgba(0,0,0,.25); }
+/* secondary buttons: soft cream instead of red */
+.btn.soft { background: #fff; color: var(--ink); border: 2px solid var(--sand); box-shadow: 0 3px 0 var(--sand); }
+.btn.soft:active { box-shadow: 0 1px 0 var(--sand); }
+/* counters, prices, section accents in neutral tones */
+h4 .count { background: var(--head); }
+.prod .pr { color: var(--ink); }
+.tabs button.on { color: var(--ink); background: #f3e7da; }
+.tabs .dot { background: var(--red); }
+.status.paid, .status.done { background: #eee; }
+.catbar select { border-color: var(--sand); color: var(--ink); }
+.cats button.on { background: var(--head); border-color: var(--head); }
+.chip-btn.on { background: var(--head); border-color: var(--head); }
+.ticket .total b, .need { color: var(--ink); }
+.stat b { color: var(--ink); }
