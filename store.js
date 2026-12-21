@@ -258,6 +258,15 @@ class SupaStore {
     this.ok(await this.sb.from('nfc_products').delete().eq('id', id));
     if (old) this.removeImage(old);   // ลบเมนู → ลบไฟล์รูปด้วย
   }
+  // ลบไฟล์รูปในโฟลเดอร์ร้านที่ไม่มีเมนูไหนใช้แล้ว (ลบผ่าน Storage API ไฟล์จึงหายจริง)
+  async cleanupImages(keepUrls) {
+    const keep = new Set([...keepUrls].map(u => decodeURIComponent(String(u).split('/object/public/nfc-images/')[1] || '').split('?')[0]).filter(Boolean));
+    const { data, error } = await this.sb.storage.from('nfc-images').list(this.shop, { limit: 1000 });
+    if (error) throw new Error(error.message);
+    const old = (data || []).filter(f => f.id && !keep.has(`${this.shop}/${f.name}`)).map(f => `${this.shop}/${f.name}`);
+    if (old.length) { const r = await this.sb.storage.from('nfc-images').remove(old); if (r.error) throw new Error(r.error.message); }
+    return old.length;
+  }
   removeImage(url) {
     const m = String(url).split('/object/public/nfc-images/')[1];
     if (m) this.sb.storage.from('nfc-images').remove([decodeURIComponent(m.split('?')[0])]).catch(() => {});
