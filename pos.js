@@ -371,20 +371,29 @@ function setupCarousels() {
     el._half = set.offsetWidth + parseFloat(getComputedStyle(el.querySelector('.track')).columnGap || 0);
     if (set.offsetWidth <= el.clientWidth + 4) { dup.remove(); el.classList.add('static'); return; }   // พอดีจอแล้ว ไม่ต้องวน
     el._pos = Math.min(S.carPos[el.dataset.ci] ?? el._half - 1, el._half - 1);   // เริ่มจากชุดที่ 2 เพื่อให้ไหลไปทางขวาได้ทันที
-    el._auto = true; el.scrollLeft = el._pos;   // ตั้งตำแหน่งเอง ไม่นับเป็นการปัดของผู้ใช้
-    const hold = () => { el._pauseUntil = Date.now() + CAR_RESUME_MS; };
+    el._track = el.querySelector('.track');
+    carApply(el);   // ตั้งตำแหน่งเอง ไม่นับเป็นการปัดของผู้ใช้
+    const hold = () => { el._pauseUntil = Date.now() + CAR_RESUME_MS; if (el._frac) { el._frac = 0; el._track.style.transform = ''; } };
     ['pointerdown', 'touchstart', 'wheel'].forEach(ev => el.addEventListener(ev, hold, { passive: true }));
     el.addEventListener('scroll', () => {
-      if (el._auto) { el._auto = false; return; }
+      if (Math.abs(el.scrollLeft - el._applied) < 1.5) return;   // เป็นการเลื่อนอัตโนมัติของเราเอง
       hold();
       if (el.scrollLeft >= el._half) el.scrollLeft -= el._half;        // ปัดไปทางขวาจนสุด → วนกลับ
       else if (el.scrollLeft <= 0) el.scrollLeft += el._half;          // ปัดย้อนจนสุด → วนกลับ
-      el._pos = el.scrollLeft; S.carPos[el.dataset.ci] = el._pos;
+      el._pos = el.scrollLeft; el._applied = el.scrollLeft; S.carPos[el.dataset.ci] = el._pos;
     }, { passive: true });
   });
 }
 let carLast = 0;
 let carFocus = null, carFocusAt = 0;
+// เลื่อนแบบนุ่ม: ส่วนจำนวนเต็มใช้ scrollLeft ส่วนเศษพิกเซลใช้ transform (scrollLeft ปัดเศษทิ้ง ทำให้กระตุกตอนเลื่อนช้า)
+function carApply(el) {
+  const base = Math.floor(el._pos), frac = el._pos - base;
+  el._applied = base;
+  if (el.scrollLeft !== base) el.scrollLeft = base;
+  el._frac = frac;
+  el._track.style.transform = frac ? `translate3d(${(-frac).toFixed(3)}px,0,0)` : '';
+}
 function carTick(t) {
   const dt = Math.min(0.05, (t - (carLast || t)) / 1000); carLast = t;
   if (!reduceMotion && S.tab === 'menu') {
@@ -406,7 +415,7 @@ function carTick(t) {
       if (el !== carFocus) return;   // เลื่อนเฉพาะหมวดที่โฟกัสอยู่
       if ((el._pauseUntil || 0) > now || !el._half) return;
       el._pos = (el._pos - CAR_SPEED * dt + el._half) % el._half;   // เมนูไหลจากซ้ายไปขวา
-      el._auto = true; el.scrollLeft = el._pos; S.carPos[el.dataset.ci] = el._pos;
+      carApply(el); S.carPos[el.dataset.ci] = el._pos;
     });
   }
   requestAnimationFrame(carTick);

@@ -361,7 +361,7 @@ main .linkbtn { display: block; margin: 16px auto 0; }
 @media (min-width: 600px) { .catbar.sticky { top: -16px; margin: 0 -20px 4px; padding: 12px 20px 10px; } .catbar select { max-width: 360px; flex: 0 1 360px; } }
 .carousel { overflow-x: auto; overflow-y: hidden; margin: 0 -12px; padding: 2px 12px 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
 .carousel::-webkit-scrollbar { display: none; }
-.carousel .track { display: flex; gap: 10px; width: max-content; column-gap: 10px; }
+.carousel .track { display: flex; gap: 10px; width: max-content; column-gap: 10px; will-change: transform; }
 .carousel .set { display: flex; gap: 10px; }
 .carousel .prod { width: 150px; flex: 0 0 150px; }
 .carousel .prod .pic { aspect-ratio: 1; font-size: 56px; }
