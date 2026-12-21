@@ -361,7 +361,7 @@ $('#main').addEventListener('scroll', () => {
 }, { passive: true });
 
 /* ---- carousel: เลื่อนวนเอง, ปัด/ลากดูเองได้, ปล่อยมือ 3 วิแล้ววนต่อ ---- */
-const CAR_SPEED = 28;            // px ต่อวินาที
+const CAR_SPEED = 12;            // px ต่อวินาที (ช้าๆ อ่านทัน)
 const CAR_RESUME_MS = 3000;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 S.carPos = {};
@@ -384,11 +384,26 @@ function setupCarousels() {
   });
 }
 let carLast = 0;
+let carFocus = null, carFocusAt = 0;
 function carTick(t) {
   const dt = Math.min(0.05, (t - (carLast || t)) / 1000); carLast = t;
   if (!reduceMotion && S.tab === 'menu') {
     const now = Date.now();
+    if (now - (carFocusAt || 0) > 250) {   // หาแถวหมวดที่อยู่กลางจอ (โฟกัส) ทุก 0.25 วินาที
+      carFocusAt = now;
+      const m = $('#main').getBoundingClientRect(), mid = m.top + m.height * 0.45;
+      let best = null, bd = Infinity;
+      document.querySelectorAll('#main .carousel').forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < m.top || r.top > m.bottom) return;
+        const d = Math.abs((r.top + r.bottom) / 2 - mid);
+        if (d < bd) { bd = d; best = el; }
+      });
+      carFocus = best;
+      document.querySelectorAll('#main .carousel').forEach(el => el.classList.toggle('focus', el === best));
+    }
     document.querySelectorAll('#main .carousel:not(.static)').forEach(el => {
+      if (el !== carFocus) return;   // เลื่อนเฉพาะหมวดที่โฟกัสอยู่
       if ((el._pauseUntil || 0) > now || !el._half) return;
       el._pos = (el._pos - CAR_SPEED * dt + el._half) % el._half;   // เมนูไหลจากซ้ายไปขวา
       el._auto = true; el.scrollLeft = el._pos; S.carPos[el.dataset.ci] = el._pos;
