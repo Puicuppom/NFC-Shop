@@ -198,55 +198,75 @@ class LocalStore {
 }
 
 /* ====================== SUPABASE STORE ====================== */
+// ---------- รูปเก็บถาวรในเครื่อง (Cache Storage): โหลดครั้งเดียว ดึงใหม่เฉพาะเมื่อรูปเปลี่ยน (hash ต่าง) ----------
+const PIC = 'nfc-pics-v1';
+const picPre = (kind, id) => `/__nfc/${kind}/${encodeURIComponent(id)}/`;
+async function picGet(kind, id, h) {
+  try { const r = await (await caches.open(PIC)).match(picPre(kind, id) + h); return r ? r.text() : undefined; } catch { return undefined; }
+}
+async function picPut(kind, id, h, json) {
+  try {
+    const c = await caches.open(PIC), pre = picPre(kind, id);
+    for (const k of await c.keys()) if (new URL(k.url).pathname.startsWith(pre)) await c.delete(k);   // ลบรูปเวอร์ชันเก่า
+    await c.put(pre + h, new Response(json));
+  } catch {}
+}
+
 class SupaStore {
   constructor(sb) {
     this.mode = 'cloud'; this.sb = sb; this.shop = null;
-    // แคชข้อมูลหนัก (รูป data URL) — ดึงซ้ำเฉพาะตอนมีการเปลี่ยนแปลง หรือทุก 5 นาที → ประหยัดเน็ตมาก
-    this.TTL = 5 * 60 * 1000;
-    this.logo = new Map();      // shop code → { logo, owner_avatar, t }
-    this.img = new Map();       // product id → image
-    this.imgAt = {};            // shop code → เวลาโหลดรูปเมนูล่าสุด
-    this.av = new Map();        // wallet id → { avatar, t }
-    this.light = {};            // table → ใช้รายชื่อคอลัมน์เบาได้ไหม
+    // รูป (data URL) ในตาราง: เก็บถาวรในเครื่อง ดึงใหม่เฉพาะเมื่อ hash เปลี่ยน (SQL อัปเดต 18)
+    // ถ้ายังไม่มีคอลัมน์ hash → ใช้ "รอบเวลา 5 นาที" แทน hash
+    this.TTL = 5 * 60 * 1000; this.salt = { p: 0, s: 0, w: 0 };
+    this.mem = { p: new Map(), s: new Map(), w: new Map() };   // kind → id → { h, v }
+    this.fly = new Map();
+    this.light = {};
   }
-  // เลือกคอลัมน์เบา ถ้าฐานข้อมูลยังไม่มีบางคอลัมน์ (ยังไม่รัน SQL) ถอยไปใช้ '*'
-  async sel(table, cols, build) {
-    if (this.light[table] !== false) {
-      const r = await build(this.sb.from(table).select(cols));
-      if (!r.error) { this.light[table] = true; return r.data; }
+  // เลือกคอลัมน์เบา ถ้าฐานข้อมูลยังไม่มีบางคอลัมน์ (ยังไม่รัน SQL) ถอยไปใช้ชุดสำรอง แล้ว '*'
+  async sel(table, colsList, build) {
+    const tried = this.light[table] ?? 0;
+    for (let i = tried; i < colsList.length; i++) {
+      const r = await build(this.sb.from(table).select(colsList[i]));
+      if (!r.error) { this.light[table] = i; return r.data; }
       if (!/column|does not exist|schema cache/i.test(r.error.message)) throw new Error(r.error.message);
-      this.light[table] = false;
     }
+    this.light[table] = colsList.length;
     return this.ok(await build(this.sb.from(table).select('*')));
   }
-  invalidate(table) {
-    if (table === 'nfc_products') this.imgAt = {};
-    if (table === 'nfc_shops') this.logo.forEach(v => { v.t = 0; });
-  }
-  async logos(codes, force) {   // โลโก้/รูปเจ้าของร้าน แบบแคช
-    const now = Date.now(); this._lp ||= new Map();
-    const need = codes.filter(c => (force || !this.logo.has(c) || now - this.logo.get(c).t > this.TTL) && !this._lp.has(c));
-    if (need.length) {   // ดึงทีเดียว แม้หลายจุดขอพร้อมกัน
-      const p = this.sb.from('nfc_shops').select('code,logo,owner_avatar').in('code', need).then(r => (this.ok(r) || [])
-        .forEach(x => this.logo.set(x.code, { logo: x.logo, owner_avatar: x.owner_avatar, t: Date.now() })));
-      need.forEach(c => this._lp.set(c, p));
-      p.finally(() => need.forEach(c => this._lp.delete(c))).catch(() => {});
+  invalidate(table) { if (table === 'nfc_products') this.salt.p++; }
+  hashOf(kind, row, col) { return row[col] || `t${Math.floor(Date.now() / this.TTL)}.${this.salt[kind]}`; }
+  // items: [{ id, h }] → เติม this.mem[kind] ให้ครบ (จากหน่วยความจำ → เครื่อง → เน็ต ตามลำดับ)
+  async pics(kind, items, fetchMany) {
+    const mem = this.mem[kind], miss = [], wait = [];
+    await Promise.all(items.map(async ({ id, h }) => {
+      const m = mem.get(id); if (m && m.h === h) return;
+      const k = kind + id + h; if (this.fly.has(k)) { wait.push(this.fly.get(k)); return; }
+      const v = h.startsWith('t') ? undefined : await picGet(kind, id, h);
+      if (v !== undefined) { try { mem.set(id, { h, v: JSON.parse(v) }); return; } catch {} }
+      miss.push({ id, h });
+    }));
+    if (miss.length) {
+      const p = fetchMany(miss.map(x => x.id)).then(got => got.forEach(({ id, h, v }) => {
+        const hh = h || miss.find(x => x.id === id)?.h; mem.set(id, { h: hh, v });
+        if (hh && !hh.startsWith('t')) picPut(kind, id, hh, JSON.stringify(v));
+      }));
+      miss.forEach(x => this.fly.set(kind + x.id + x.h, p));
+      p.finally(() => miss.forEach(x => this.fly.delete(kind + x.id + x.h))).catch(() => {});
+      wait.push(p);
     }
-    await Promise.all(codes.map(c => this._lp.get(c)).filter(Boolean));
+    await Promise.all(wait);
   }
-  withLogo(sh) { const l = this.logo.get(sh.code); return l ? { ...sh, logo: l.logo, owner_avatar: l.owner_avatar } : sh; }
-  async avatars(ids) {
-    const now = Date.now(); this._ap ||= new Map();
-    const need = ids.filter(id => (!this.av.has(id) || now - this.av.get(id).t > this.TTL) && !this._ap.has(id));
-    if (need.length) {
-      const p = this.sb.from('nfc_wallets').select('id,avatar').in('id', need).then(r => (this.ok(r) || [])
-        .forEach(x => this.av.set(x.id, { avatar: x.avatar, t: Date.now() })));
-      need.forEach(id => this._ap.set(id, p));
-      p.finally(() => need.forEach(id => this._ap.delete(id))).catch(() => {});
-    }
-    await Promise.all(ids.map(id => this._ap.get(id)).filter(Boolean));
+  async logos(shops) {
+    await this.pics('s', shops.map(sh => ({ id: sh.code, h: this.hashOf('s', sh, 'logo_hash') })), async codes =>
+      (this.ok(await this.sb.from('nfc_shops').select('code,logo,owner_avatar').in('code', codes)) || [])
+        .map(x => ({ id: x.code, v: { logo: x.logo, owner_avatar: x.owner_avatar } })));
   }
-  withAv(w) { return w ? { ...w, avatar: this.av.get(w.id)?.avatar ?? w.avatar ?? null } : w; }
+  withLogo(sh) { const l = this.mem.s.get(sh.code)?.v; return l ? { ...sh, logo: l.logo, owner_avatar: l.owner_avatar } : sh; }
+  async avatars(ws) {
+    await this.pics('w', ws.map(w => ({ id: w.id, h: this.hashOf('w', w, 'avatar_hash') })), async ids =>
+      (this.ok(await this.sb.from('nfc_wallets').select('id,avatar').in('id', ids)) || []).map(x => ({ id: x.id, v: x.avatar })));
+  }
+  withAv(w) { return w ? { ...w, avatar: this.mem.w.get(w.id)?.v ?? w.avatar ?? null } : w; }
   async session() { return (await this.sb.auth.getSession()).data.session; }
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async signOut() { await this.sb.auth.signOut(); }
@@ -258,14 +278,16 @@ class SupaStore {
 
   async listOpenShops() {
     const since = new Date(Date.now() - SHOP_STALE_MS).toISOString();
-    let res = await this.sb.from('nfc_shops').select('code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close')
+    let res = await this.sb.from('nfc_shops').select(this.light.nfc_shops === 0 || this.light.nfc_shops === undefined ? 'code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close,logo_hash' : 'code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close')
       .or(`sched_on.eq.true,and(is_open.eq.true,last_seen.gt.${since})`).order('last_seen', { ascending: false, nullsFirst: false });
+    if (res.error && /logo_hash/.test(res.error.message)) { this.light.nfc_shops = 1; res = await this.sb.from('nfc_shops').select('code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close')
+      .or(`sched_on.eq.true,and(is_open.eq.true,last_seen.gt.${since})`).order('last_seen', { ascending: false, nullsFirst: false }); }
     if (res.error) res = await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since);   // ยังไม่ได้รัน SQL อัปเดต 12
     const shops = this.ok(res).filter(isLive);
     if (!shops.length) return [];
     const [prods] = await Promise.all([
       this.sb.from('nfc_products').select('shop').eq('available', true).in('shop', shops.map(s => s.code)).then(r => this.ok(r)),
-      this.logos(shops.map(s => s.code)),
+      this.logos(shops),
     ]);
     return shops.map(s => ({ ...this.withLogo(s), menu_count: prods.filter(p => p.shop === s.code).length }));
   }
@@ -281,37 +303,33 @@ class SupaStore {
     return this.ok(await sb.from('nfc_shops').select('*').eq('code', code).single());
   }
   async getShop() {
-    const sh = await this.sel('nfc_shops', 'code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close', q => q.eq('code', this.shop).maybeSingle());
-    if (!sh) return sh;
-    if ('logo' in sh) { this.logo.set(sh.code, { logo: sh.logo, owner_avatar: sh.owner_avatar, t: Date.now() }); return sh; }
-    await this.logos([sh.code]); return this.withLogo(sh);
+    const sh = await this.sel('nfc_shops', ['code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close,logo_hash', 'code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close'], q => q.eq('code', this.shop).maybeSingle());
+    if (!sh || 'logo' in sh) return sh;
+    await this.logos([sh]); return this.withLogo(sh);
   }
   async getShopsInfo(codes) { return this.ok(await this.sb.from('nfc_shops').select('code,name,logo').in('code', codes)) || []; }
-  async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); if ('logo' in patch || 'owner_avatar' in patch) this.logo.delete(this.shop); }
+  async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); if ('logo' in patch || 'owner_avatar' in patch) this.mem.s.delete(this.shop); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
   // ไม่ดึง image_hd (รูปละเอียด) ในรายการ — โหลดเฉพาะตอนซูม
   async listProducts() {   // image_hd ตอนนี้เป็นแค่ลิงก์ไฟล์ (สั้น) จึงดึงมาด้วยได้ เพื่อโหลดรูปละเอียดล่วงหน้า
     const cols = 'id,shop,name,price,category,emoji,available,sort,created_at';
-    const q = c => this.sb.from('nfc_products').select(c).eq('shop', this.shop).order('sort').order('id');
-    let r = this.noHd ? null : await q(cols + ',image_hd');
-    if (!r || r.error) { if (r?.error && String(r.error.message).includes('image_hd')) this.noHd = true; r = await q(cols); }
-    const rows = this.ok(r) || [];
-    if (Date.now() - (this.imgAt[this.shop] || 0) > this.TTL || rows.some(p => !this.img.has(p.id))) {   // รูปเมนู: โหลดเมื่อเปลี่ยน/ทุก 5 นาที
-      (this.ok(await this.sb.from('nfc_products').select('id,image').eq('shop', this.shop)) || []).forEach(x => this.img.set(x.id, x.image));
-      this.imgAt[this.shop] = Date.now();
-    }
-    return rows.map(p => ({ ...p, image: this.img.get(p.id) ?? null, image_hd: p.image_hd?.startsWith?.('data:') ? null : (p.image_hd ?? null) }));
+    const rows = await this.sel('nfc_products', [cols + ',image_hd,img_hash', cols + ',image_hd', cols], q => q.eq('shop', this.shop).order('sort').order('id')) || [];
+    if (rows.length && !('image' in rows[0]))
+      await this.pics('p', rows.map(p => ({ id: p.id, h: this.hashOf('p', p, 'img_hash') })), async ids =>
+        (this.ok(await this.sb.from('nfc_products').select('id,image').in('id', ids)) || []).map(x => ({ id: x.id, v: x.image })));
+    this.noHd = !rows.length || !('image_hd' in rows[0]);
+    return rows.map(p => ({ ...p, image: 'image' in p ? p.image : (this.mem.p.get(p.id)?.v ?? null), image_hd: p.image_hd?.startsWith?.('data:') ? null : (p.image_hd ?? null) }));
   }
   async getProductHd(id) { const { data, error } = await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle(); return error ? null : data?.image_hd || null; }
   async upsertProduct(p) {
-    const { id, created_at, ...row } = p;   // id is GENERATED ALWAYS – never send it in an update
+    const { id, created_at, img_hash, ...row } = p;   // id / img_hash เป็นคอลัมน์ที่ฐานข้อมูลสร้างเอง ห้ามส่ง
     row.shop = this.shop;
     let old = null;
     if (id && 'image_hd' in row) old = (await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle()).data?.image_hd || null;
     if (typeof row.image_hd === 'string' && row.image_hd.startsWith('data:')) row.image_hd = await this.uploadImage(row.image_hd);
-    this.imgAt[this.shop] = 0;
+    this.salt.p++;
     if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
     if (old && old !== row.image_hd) this.removeImage(old);   // เปลี่ยน/เอารูปออก → ลบไฟล์เก่าทิ้ง
@@ -353,16 +371,16 @@ class SupaStore {
     return this.ok(await this.sb.rpc('nfc_ensure_wallet', { p_id: id, p_shop: this.shop, p_name: name, p_role: role }));
   }
   async listWallets() {
-    const ws = await this.sel('nfc_wallets', 'id,shop,name,role,balance,last_shop,last_daily,updated_at', q => q.or(`and(role.eq.shop,shop.eq.${this.shop}),and(role.eq.buyer,last_shop.eq.${this.shop})`).order('name'));
-    if (ws.length && !('avatar' in ws[0])) await this.avatars(ws.filter(w => w.role === 'buyer').map(w => w.id));
+    const ws = await this.sel('nfc_wallets', ['id,shop,name,role,balance,last_shop,last_daily,updated_at,avatar_hash', 'id,shop,name,role,balance,last_shop,last_daily,updated_at'], q => q.or(`and(role.eq.shop,shop.eq.${this.shop}),and(role.eq.buyer,last_shop.eq.${this.shop})`).order('name'));
+    if (ws.length && !('avatar' in ws[0])) await this.avatars(ws.filter(w => w.role === 'buyer'));
     return ws.map(w => this.withAv(w));
   }
   async getWallet(id) {
-    const w = await this.sel('nfc_wallets', 'id,shop,name,role,balance,last_shop,last_daily,updated_at', q => q.eq('id', id).maybeSingle());
-    if (w && !('avatar' in w)) await this.avatars([id]);
+    const w = await this.sel('nfc_wallets', ['id,shop,name,role,balance,last_shop,last_daily,updated_at,avatar_hash', 'id,shop,name,role,balance,last_shop,last_daily,updated_at'], q => q.eq('id', id).maybeSingle());
+    if (w && !('avatar' in w)) await this.avatars([w]);
     return this.withAv(w);
   }
-  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); this.av.set(id, { avatar, t: Date.now() }); }
+  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); this.mem.w.delete(id); }
   async topup(walletId, amount, note = 'เติมเงิน') { this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note })); }
   async placeOrder({ buyerId, buyerName, items, total }) {
     return this.ok(await this.sb.rpc('nfc_place_order', {
