@@ -700,22 +700,25 @@ small, .muted small { font-size: var(--fs-sm); }
 
 .shops-btn[hidden] { display: none !important; }
 
-/* ================= 2-row header (v1.56): big logo + name, roomy buttons ================= */
-.top { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px 12px; }
-.top .brand { flex: none; gap: 12px; }
-.top .brand img { width: 56px; height: 56px; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.2); }
-.top .brand b { display: none; }
-.top .brand small { font-size: 22px; font-weight: 700; line-height: 1.25; opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.top-actions { display: flex; align-items: center; gap: 8px; }
-.top-actions .chip { height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 15px; font-weight: 600; }
-.top-actions .roleseg { margin-left: auto; height: 40px; align-items: center; }
-.top-actions .roleseg span { padding: 7px 14px; font-size: 15px; }
-@media (max-width: 380px) {
-  .top-actions .chip { padding: 0 10px; font-size: 14px; }
-  .top-actions .roleseg span { padding: 7px 10px; font-size: 14px; }
+/* ================= header (v1.57): logo left · row1 name + balance · row2 buttons ================= */
+header.top { display: grid !important; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 8px; align-items: center;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 12px; }
+header.top::before, header.top::after { pointer-events: none; }
+.top-logo { grid-row: 1 / span 2; grid-column: 1; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; background: #fff; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.2); }
+.top-row1 { grid-column: 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top-row1 .brand { flex: 1; min-width: 0; display: block; }
+.top-row1 .brand b { display: none; }
+.top-row1 .brand small { display: block; font-size: 21px; font-weight: 700; line-height: 1.25; opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-actions { grid-column: 2; display: flex; align-items: center; gap: 6px; min-width: 0; }
+header.top .chip { height: 38px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 15px; font-weight: 600; flex: none; }
+header.top .shops-btn { background: #fff; color: var(--red-d, #9e1016); }
+header.top .roleseg { height: 38px; align-items: center; margin-left: auto; }
+header.top .roleseg span { padding: 6px 12px; font-size: 15px; }
+@media (max-width: 400px) {
+  .top-logo { width: 62px; height: 62px; }
+  .top-row1 .brand small { font-size: 19px; }
+  header.top .chip { padding: 0 10px; font-size: 14px; }
+  header.top .roleseg span { padding: 6px 9px; font-size: 14px; }
 }
-.top-actions { gap: 6px; }
-.top-actions .chip { padding: 0 12px; }
-.top-actions .roleseg span { padding: 7px 11px; }
-@media (max-width: 400px) { .top-actions .chip { padding: 0 10px; font-size: 14px; } .top-actions .roleseg span { padding: 7px 8px; font-size: 14px; } }
-.toast { top: calc(150px + env(safe-area-inset-top)); }
+.shops-btn[hidden] { display: none !important; }
+.toast { top: calc(130px + env(safe-area-inset-top)); }
