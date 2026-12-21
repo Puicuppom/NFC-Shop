@@ -14,7 +14,13 @@
 <body>
   <!-- ===== AUTH (Supabase email + password, same account as PuiJod) ===== -->
   <section id="v-splash" class="view on">
-    <div class="splash"><img src="assets/mascot.png" alt="" /><h1 class="logo">NFC</h1><p>กำลังเปิดร้าน…</p><div class="dots"><i></i><i></i><i></i></div></div>
+    <div class="splash"><img id="splash-img" src="assets/mascot.png" alt="" /><h1 class="logo" id="splash-name">NFC</h1><p id="splash-msg">กำลังเปิดร้าน…</p><div class="dots"><i></i><i></i><i></i></div></div>
+    <script>/* รูปร้านล่าสุด แสดงทันทีตอนเปิดแอป */
+      try { const s = JSON.parse(localStorage.getItem('nfc_splash') || 'null');
+        if (s) { if (s.logo) document.getElementById('splash-img').src = s.logo;
+          if (s.name) { const n = document.getElementById('splash-name'); n.textContent = s.name; n.classList.add('shopname'); }
+          document.getElementById('splash-msg').textContent = s.role === 'buyer' ? 'กำลังเข้าร้าน…' : 'กำลังเปิดร้าน…'; } } catch (e) {}
+    </script>
   </section>
   <section id="v-auth" class="view">
     <div class="stripes"></div>

@@ -188,6 +188,10 @@ async function refresh() {
       ]);
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs });
       prefetchHd(products); pruneHd(products);
+      if (shop) {   // จำรูป/ชื่อร้านไว้แสดงในหน้าโหลดครั้งหน้า
+        const sp = JSON.stringify({ logo: shop.logo || null, name: shop.name || '', role: S.me.role });
+        if (localStorage.getItem('nfc_splash') !== sp) try { localStorage.setItem('nfc_splash', sp); } catch {}
+      }
       if (S.me.role === 'seller') S.personalW = await S.store.getWallet(buyerWalletId(deviceId));
       notifyChanges();
     }
@@ -1050,7 +1054,7 @@ $('#btn-logout').onclick = async () => {
   if (!confirm('ออกจากระบบ?')) return;
   if (S.me.role === 'seller' && shopLive(S.shop)) await S.store.setOpen(false).catch(() => {});
   await S.store.signOut();
-  localStorage.removeItem('nfc_me'); localStorage.removeItem('nfc_device');   // เครื่องนี้ไม่ผูกกับบัญชีเดิมแล้ว
+  localStorage.removeItem('nfc_me'); localStorage.removeItem('nfc_device'); localStorage.removeItem('nfc_splash');   // เครื่องนี้ไม่ผูกกับบัญชีเดิมแล้ว
   location.reload();
 };
 async function afterAuth() {
