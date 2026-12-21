@@ -1087,7 +1087,7 @@ function openZoom(id) {
   if (!el) { el = document.createElement('div'); el.id = 'zoom'; el.className = 'zoom-overlay'; document.body.appendChild(el); zBind(el); }
   const hd = p.image_hd, ready = hd && HD.get(hd)?.ok;
   el.innerHTML = `<button class="zoom-x" data-zclose aria-label="ปิด">✕</button>
-    <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${ready ? hd : p.image}" alt="" draggable="false" class="${hd && !ready ? 'wait' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
+    <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${ready ? hdSrc(hd) : p.image}" alt="" draggable="false" class="${hd && !ready ? 'wait' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
       ${hd && !ready ? '<div class="zoom-spin" id="zoom-spin"></div>' : ''}</div>
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
       ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`
@@ -1097,24 +1097,41 @@ function openZoom(id) {
   if (hd && !ready) {   // ยังโหลดรูปละเอียดไม่เสร็จ: ซ่อนรูปย่อ โชว์วงหมุน แล้วค่อยแสดงรูปชัดทีเดียว
     const show = src => { if (Z.pid !== id) return; const im = $('#zoom-img'); if (im) { im.src = src; im.classList.remove('wait'); } $('#zoom-spin')?.remove(); };
     const t = setTimeout(() => show(p.image), 8000);          // เน็ตช้ามาก → ใช้รูปย่อไปก่อน
-    loadHd(hd, true).then(ok => { clearTimeout(t); show(ok ? hd : p.image); });
+    loadHd(hd, true).then(ok => { clearTimeout(t); show(ok ? hdSrc(hd) : p.image); });
   }
 }
 /* โหลดรูปละเอียดล่วงหน้าแบบเงียบๆ เพื่อให้กดซูมแล้วชัดทันที */
-const HD = new Map();   // url → { ok, promise }
+const HD = new Map();   // url → { ok, src, promise }  (ในรอบนี้โหลดแล้วไม่โหลดซ้ำ)
+const HD_CACHE = 'nfc-hd-v1';   // เก็บไฟล์รูปไว้ในเครื่อง ปิดแอปแล้วเปิดใหม่ก็ไม่ต้องโหลดอีก
+try { navigator.storage?.persist?.(); } catch {}
+async function hdBlobUrl(url, urgent) {
+  if (url.startsWith('data:') || !('caches' in window)) return url;
+  const c = await caches.open(HD_CACHE);
+  let res = await c.match(url);
+  if (!res) {
+    res = await fetch(url, { mode: 'cors', priority: urgent ? 'high' : 'low' });
+    if (!res.ok) throw new Error('hd ' + res.status);
+    await c.put(url, res.clone());
+  }
+  return URL.createObjectURL(await res.blob());
+}
 function loadHd(url, urgent) {
   let e = HD.get(url);
   if (!e) {
-    e = { ok: false };
-    e.promise = new Promise(res => { const im = new Image(); if (!urgent) im.fetchPriority = 'low'; im.decoding = 'async';
-      im.onload = () => { e.ok = true; res(true); }; im.onerror = () => { HD.delete(url); res(false); }; im.src = url; });
+    e = { ok: false, src: url };
+    e.promise = hdBlobUrl(url, urgent).catch(() => url).then(src => new Promise(res => {
+      const im = new Image(); im.decoding = 'async';
+      im.onload = () => { e.ok = true; e.src = src; res(true); };
+      im.onerror = () => { HD.delete(url); res(false); };
+      im.src = src;
+    }));
     HD.set(url, e);
   }
   return e.promise;
 }
+const hdSrc = url => HD.get(url)?.src || url;
 let hdQ = [];
 function prefetchHd(list) {
-  if (!['menu', 'manage'].includes(S.tab)) return;
   hdQ = (list || []).filter(p => p.image_hd && p.available !== false && !HD.has(p.image_hd)).map(p => p.image_hd);
   const next = () => { const u = hdQ.shift(); if (!u) return; loadHd(u).then(() => (window.requestIdleCallback || setTimeout)(next)); };
   next(); next();   // ทีละ 2 รูป
