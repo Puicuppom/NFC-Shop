@@ -314,6 +314,7 @@ function render() {
   $('#btn-shops').hidden = !(S.me.role === 'buyer' && S.me.shop);
   if (!inShop()) {
     setText($('#shop-name'), 'เลือกร้านที่เปิดอยู่');
+    $('#logo-wrap').className = 'top-logo-wrap';
     setSrc($('#brand-logo'), 'assets/favicon.png');
     setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
     setHTML($('#tabs'), '');
@@ -321,7 +322,8 @@ function render() {
     return;
   }
   if (!S.shop) { setHTML($('#main'), skeleton()); return; }   // ยังโหลดร้านไม่เสร็จ → โครงการ์ดสีเทา
-  setText($('#shop-name'), (shopLive(S.shop) ? '🟢 ' : '🔴 ') + (S.shop?.name || ''));
+  setText($('#shop-name'), S.shop?.name || '');
+  $('#logo-wrap').className = 'top-logo-wrap ' + (shopLive(S.shop) ? 'live' : 'off');
   setSrc($('#brand-logo'), S.shop?.logo || 'assets/favicon.png');
   setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
   const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
