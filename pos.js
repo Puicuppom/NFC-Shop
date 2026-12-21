@@ -184,6 +184,7 @@ async function refresh() {
         S.me.role === 'buyer' ? S.store.listMyOrders(myWalletId()) : []]);
       Object.assign(S, { openShops, myW, txns, myAll, shop: null, products: [], orders: [], wallets: [] });
       S.shopNames ||= {}; openShops.forEach(sh => { S.shopNames[sh.code] = sh.name; });
+      await loadShopInfo();
       notifyChanges();
     } else {
       const [shop, products, wallets, orders, txns, myW, topups, jobs, myAll] = await Promise.all([
@@ -192,6 +193,7 @@ async function refresh() {
       ]);
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs, myAll });
       if (shop) { S.shopNames ||= {}; S.shopNames[shop.code] = shop.name; }
+      if (S.me.role === 'buyer') await loadShopInfo();
       prefetchHd(products); pruneHd(products);
       if (shop && S.me.role === 'seller') {   // จำรูป/ชื่อร้านของเราไว้แสดงในหน้าโหลดครั้งหน้า
         const sp = JSON.stringify({ logo: shop.logo || null, name: shop.name || '', role: S.me.role });
@@ -310,10 +312,11 @@ function render() {
   setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
   const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
   const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
-  const myReady = S.orders.filter(o => o.buyer_id === myWalletId() && o.status === 'served').length;
+  const myActive = S.me.role === 'buyer' ? (S.myAll || []).filter(o => UNPAID.includes(o.status)) : [];
+  const myReady = myActive.length, myHot = myActive.some(o => o.status === 'served');
   setHTML($('#tabs'), TABS[S.me.role].map(([id, emo, label]) => {
     const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : (id === 'jobs' && jobsDot) ? jobsDot : 0;
-    return `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${emo}</span>${label}${dot ? `<i class="dot">${dot}</i>` : ''}</button>`;
+    return `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${emo}</span>${label}${dot ? `<i class="dot${id === 'myorders' && !myHot ? ' calm' : ''}">${dot}</i>` : ''}</button>`;
   }).join(''));
   const badge = S.me.role === 'seller' ? pending + jobsDot : myReady;
   const title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง'); if (document.title !== title) document.title = title;
@@ -454,27 +457,43 @@ function prodCard(p, cart) {
 }
 
 /* ================= BUYER ================= */
-function vShops() {
-  const shops = S.openShops.filter(sh => !isMyShop(sh)).sort((a, b) => a.name.localeCompare(b.name, 'th'));
-  return `${otherOrdersBanner()}<h2>🏪 ร้านที่เปิดอยู่ตอนนี้</h2>
-    <p class="muted">สวัสดี ${esc(S.me.name)} 👋 เลือกร้านที่อยากไปซื้อได้เลย · 👛 ${fmt(myWallet()?.balance)} ฿</p>
-    ${shops.length ? `<div class="list">${shops.map(sh => `
-      <button class="shopcard${isMyShop(sh) ? ' mine' : ''}" ${isMyShop(sh) ? 'data-act="own-shop"' : `data-shop="${esc(sh.code)}"`}>
-        <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
-        <div class="body"><b>${esc(sh.name)}</b><small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small></div>
-        ${isMyShop(sh) ? '<span class="minepill">🧑‍🍳 ร้านของคุณ</span>' : `<span class="openpill">🟢 เปิดอยู่${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)} น.</small>` : ''}</span>`}</button>`).join('')}</div>`
-      : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}`;
+// สรุปออเดอร์ค้างของเรา แยกตามร้าน
+async function loadShopInfo() {   // ชื่อ/โลโก้ของร้านที่เรามีออเดอร์ค้าง (รวมร้านที่ปิดแล้ว)
+  S.shopInfo ||= {};
+  const need = [...new Set((S.myAll || []).filter(o => UNPAID.includes(o.status)).map(o => o.shop))].filter(c => !S.shopInfo[c]);
+  if (!need.length) return;
+  try { (await S.store.getShopsInfo(need)).forEach(sh => { S.shopInfo[sh.code] = sh; S.shopNames ||= {}; S.shopNames[sh.code] = sh.name; }); } catch {}
 }
-// ออเดอร์ของเราที่ร้านอื่นที่ยังไม่จ่าย (อาหารมาแล้ว/รอทำ) → ปุ่มไปร้านนั้น
-function otherOrdersBanner() {
+function myPendingByShop() {
   const by = {};
-  (S.myAll || []).filter(o => UNPAID.includes(o.status) && o.shop !== S.me.shop).forEach(o => { (by[o.shop] ||= []).push(o); });
-  const rows = Object.entries(by).map(([code, os]) => {
-    const served = os.filter(o => o.status === 'served').length, total = os.reduce((s, o) => s + o.total, 0);
-    return `<button class="banner other-order ${served ? 'hot' : ''}" data-goorder="${esc(code)}"><span class="big-ico">${served ? '🍽' : '🍳'}</span>
-      <span class="grow"><b>🏪 ${esc(S.shopNames?.[code] || code)}</b><br><small>${served ? `อาหารมาแล้ว ${served} ออเดอร์ · กดไปเรียกเก็บเงิน` : 'กำลังทำอาหารให้อยู่'} · ${fmt(total)} ฿</small></span><span class="go">›</span></button>`;
+  (S.myAll || []).filter(o => UNPAID.includes(o.status)).forEach(o => {
+    const g = by[o.shop] ||= { served: 0, cooking: 0, billing: 0, total: 0 };
+    g[o.status === 'served' ? 'served' : o.status === 'billing' ? 'billing' : 'cooking']++; g.total += o.total;
   });
-  return rows.join('');
+  return by;
+}
+function orderTag(g) {
+  if (!g) return '';
+  const parts = [g.served && `🍽 มาแล้ว ${g.served}`, g.billing && `🧾 รอรับเงิน ${g.billing}`, g.cooking && `🍳 กำลังทำ ${g.cooking}`].filter(Boolean);
+  return `<span class="ordtag ${g.served ? 'hot' : ''}">${parts.map(x => `<i>${x}</i>`).join('')}<i class="sum">${fmt(g.total)} ฿</i></span>${g.served ? '<span class="billcta">🧾 กดเรียกเก็บเงิน</span>' : ''}`;
+}
+function vShops() {
+  const by = myPendingByShop();
+  const shops = S.openShops.filter(sh => !isMyShop(sh))
+    .sort((a, b) => (!!by[b.code] - !!by[a.code]) || ((by[b.code]?.served || 0) - (by[a.code]?.served || 0)) || a.name.localeCompare(b.name, 'th'));
+  const openCodes = new Set(shops.map(s => s.code));
+  const closedWithOrders = Object.keys(by).filter(c => !openCodes.has(c));
+  const card = (sh, open) => `
+      <button class="shopcard${by[sh.code] ? ' has-order' : ''}${by[sh.code]?.served ? ' hot' : ''}${open ? '' : ' closed'}" ${by[sh.code] && (!open || by[sh.code].served) ? `data-goorder="${esc(sh.code)}"` : `data-shop="${esc(sh.code)}"`}>
+        <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
+        <div class="body"><b>${esc(sh.name || sh.code)}</b>
+          ${by[sh.code] ? orderTag(by[sh.code]) : `<small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small>`}</div>
+        ${open ? `<span class="openpill">🟢 เปิด${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)}</small>` : ''}</span>` : '<span class="closedpill">🔴 ปิด</span>'}</button>`;
+  return `<p class="hello">สวัสดี ${esc(S.me.name)} 👋 · 👛 ${fmt(myWallet()?.balance)} ฿</p>
+    <h4 class="shops-h">🏪 ร้านที่เปิดอยู่ <span class="count">${shops.length}</span></h4>
+    ${shops.length ? `<div class="list">${shops.map(sh => card(sh, true)).join('')}</div>`
+      : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}
+    ${closedWithOrders.length ? `<h4 class="shops-h">🧾 ออเดอร์ค้างที่ร้านปิดแล้ว</h4><div class="list">${closedWithOrders.map(c => card(S.shopInfo?.[c] || { code: c, name: S.shopNames?.[c] || c }, false)).join('')}</div>` : ''}`;
 }
 function closedBanner() {
   return shopLive(S.shop) ? '' : `<div class="banner closed">🔒 ร้านนี้ปิดแล้ว สั่งซื้อไม่ได้ <button class="btn sm ghost" data-act="pick-shop">เลือกร้านอื่น</button></div>`;
@@ -483,7 +502,7 @@ function vMenu() {
   const n = cartCount(S.cart);
   const groups = menuGroups();
   if ((S.catIdx || 0) >= groups.length) S.catIdx = 0;
-  return `${otherOrdersBanner()}${closedBanner()}${catChips(groups)}
+  return `${closedBanner()}${catChips(groups)}
     ${S.products.length ? (isWide()
         ? `<div class="pos"><div>${groupedMenu(groups)}</div><div class="ticket sidecart">${cartContent(true)}</div></div>`
         : groupedMenu(groups))
@@ -546,14 +565,24 @@ function orderCard(o, actions = '') {
     ${actions ? `<div class="row acts">${actions}</div>` : ''}</div>`;
 }
 const foldList = (title, list) => list.length ? `<details class="fold" data-key="${esc(title)}"><summary>${title} (${list.length})</summary><div class="list orders-grid">${list.map(o => orderCard(o)).join('')}</div></details>` : '';
+function otherShopsStrip() {
+  const by = myPendingByShop(); delete by[S.me.shop];
+  const codes = Object.keys(by); if (!codes.length) return '';
+  return `<div class="others"><small class="muted">ออเดอร์ที่ร้านอื่น</small>${codes.map(c => {
+    const info = S.shopInfo?.[c] || S.openShops?.find(s => s.code === c) || {};
+    return `<button class="other-row${by[c].served ? ' hot' : ''}" data-goorder="${esc(c)}"><img src="${info.logo || 'assets/icon-192.png'}" alt=""><span class="grow"><b>${esc(info.name || S.shopNames?.[c] || c)}</b>${orderTag(by[c])}</span><span class="go">›</span></button>`;
+  }).join('')}</div>`;
+}
 function vMyOrders() {
   const mine = S.orders.filter(o => o.buyer_id === myWalletId());
+  if (!mine.length && otherShopsStrip()) return `${otherShopsStrip()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์ที่ร้านนี้</div>`;
   if (!mine.length) return `${notifyBanner()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์<br><small>ไปเลือกของที่แท็บ 🍗 เมนู ได้เลย</small></div>`;
   const unpaid = myUnpaid(), active = mine.filter(o => UNPAID.includes(o.status)), done = mine.filter(o => !UNPAID.includes(o.status));
+  const strip = otherShopsStrip();
   const act = o => o.status === 'served' ? `<button class="btn sm blue grow" data-bill="${o.id}">🧾 เรียกเก็บเงิน ${fmt(o.total)} ฿</button>`
     : o.status === 'ordered' ? `<small class="muted grow">🍳 คนขายกำลังทำ…</small>`
     : o.status === 'billing' ? `<small class="muted grow">⏳ รอคนขายยืนยันรับเงิน</small>` : '';
-  return `${notifyBanner()}
+  return `${notifyBanner()}${strip}
     ${unpaid ? `<div class="strip"><span>ยังไม่ได้จ่าย <b>${fmt(unpaid)} ฿</b></span><small class="muted">👛 ${fmt(myWallet()?.balance)} ฿</small></div>` : ''}
     ${active.length ? `<div class="list orders-grid">${active.map(o => orderCard(o, act(o))).join('')}</div>` : '<p class="muted center">ไม่มีออเดอร์ค้าง 👍</p>'}
     ${foldList('ประวัติออเดอร์', done)}`;

@@ -58,6 +58,7 @@ class LocalStore {
     return db.shops[code];
   }
   async getShop() { return this.db().shops[this.shop] || null; }
+  async getShopsInfo(codes) { const db = this.db(); return codes.map(c => db.shops[c]).filter(Boolean).map(({ code, name, logo }) => ({ code, name, logo })); }
   async updateShop(patch) { const db = this.db(); Object.assign(db.shops[this.shop], patch); this.write(db); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { const db = this.db(); if (db.shops[code]) { db.shops[code].last_seen = nowIso(); this.write(db, true); } }
@@ -230,6 +231,7 @@ class SupaStore {
     return this.ok(await sb.from('nfc_shops').select('*').eq('code', code).single());
   }
   async getShop() { return this.ok(await this.sb.from('nfc_shops').select('*').eq('code', this.shop).maybeSingle()); }
+  async getShopsInfo(codes) { return this.ok(await this.sb.from('nfc_shops').select('code,name,logo').in('code', codes)) || []; }
   async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }

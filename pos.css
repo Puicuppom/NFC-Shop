@@ -606,3 +606,27 @@ details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14
 .banner.other-order.hot { background: #fff4d6; box-shadow: 0 3px 0 #f0c75e; animation: nudge 1.6s ease-in-out infinite; }
 .banner.other-order .go { font-size: 26px; color: var(--muted); }
 @keyframes nudge { 50% { transform: translateY(-2px); } }
+/* shop picker grouped by shop (v1.52) */
+.hello { margin: 2px 0 6px; color: var(--muted); font-size: 14px; }
+.shops-h { display: flex; align-items: center; gap: 8px; margin: 12px 0 8px; font-size: 17px; }
+.shopcard .body { min-width: 0; }
+.shopcard .body b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ordtag { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; font-size: 12.5px; line-height: 1.4; padding: 3px 9px; border-radius: 10px; background: #f4ece2; color: var(--ink); width: fit-content; }
+.ordtag i { font-style: normal; white-space: nowrap; }
+.ordtag .sum { font-weight: 700; }
+.billcta { display: inline-block; margin-top: 5px; font-size: 13px; font-weight: 700; color: #fff; background: var(--red); padding: 3px 10px; border-radius: 999px; box-shadow: 0 2px 0 var(--red-d, #9e1016); }
+.ordtag.hot { background: #ffe9a8; }
+.ordtag b { color: var(--red-d, #b3141b); white-space: nowrap; }
+.shopcard.has-order { box-shadow: 0 4px 0 var(--sand), inset 0 0 0 2px #f0d9be; }
+.shopcard.hot { box-shadow: 0 4px 0 #f0c75e, inset 0 0 0 2px #f6cf62; animation: nudge 1.8s ease-in-out infinite; }
+.shopcard.closed .thumb img { filter: grayscale(.6); }
+.closedpill { font-size: 12px; font-weight: 600; background: #f3e1df; color: #9b2b23; padding: 4px 10px; border-radius: 999px; }
+.openpill { white-space: nowrap; }
+/* other shops strip in my orders */
+.others { display: grid; gap: 6px; margin-bottom: 12px; }
+.other-row { display: flex; align-items: center; gap: 10px; border: 0; font: inherit; text-align: left; background: #fff; border-radius: 14px; padding: 8px 10px; box-shadow: 0 3px 0 var(--sand); color: var(--ink); }
+.other-row img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
+.other-row b { display: block; font-size: 15px; }
+.other-row.hot { background: #fff8e1; box-shadow: 0 3px 0 #f0c75e; }
+.other-row .go { font-size: 22px; color: var(--muted); }
+.tabs .dot.calm { background: #8a7a6d; }
