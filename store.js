@@ -200,6 +200,8 @@ class SupaStore {
   async session() { return (await this.sb.auth.getSession()).data.session; }
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async signOut() { await this.sb.auth.signOut(); }
+  async claimAccount({ device, name, avatar }) { return this.ok(await this.sb.rpc('nfc_claim_account', { p_device: device, p_name: name, p_avatar: avatar })); }
+  async updateAccount({ name, avatar }) { this.ok(await this.sb.rpc('nfc_update_account', { p_name: name, p_avatar: avatar })); }
   onAuth(cb) { this.sb.auth.onAuthStateChange((ev, session) => cb(ev, session)); }
   setShop(code) { this.shop = code; }
   ok({ data, error }) { if (error) throw new Error(error.message); return data; }

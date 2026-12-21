@@ -11,7 +11,8 @@ const verText = () => `NFC v${V.version}${V.date ? ' · ' + new Date(V.date + 'T
 document.querySelectorAll('[data-ver]').forEach(el => (el.textContent = verText()));
 const isToday = iso => new Date(iso).toDateString() === new Date().toDateString();
 
-const deviceId = (() => {
+// ตัวตนผู้ใช้: ตอนออนไลน์จะถูกแทนด้วยรหัสบัญชีของอีเมล (1 อีเมล = 1 คน = 1 ร้าน ทุกเครื่อง)
+let deviceId = (() => {
   let id = localStorage.getItem('nfc_device');
   if (!id) { id = crypto.randomUUID(); localStorage.setItem('nfc_device', id); }
   return id;
@@ -88,7 +89,7 @@ document.querySelectorAll('.role').forEach(b => b.onclick = () => {
   if (!name) { shake($('#in-name')); return toast('ใส่ชื่อก่อนนะ 😊'); }
   const role = b.dataset.role;
   S.me = { name, role, shop: role === 'seller' ? mySellerShop() : null, avatar: S.me.avatar || null };
-  saveMe(); enter();
+  saveMe(); S.store?.updateAccount?.({ name, avatar: S.me.avatar || null }).catch(() => {}); enter();
 });
 const saveMe = () => localStorage.setItem('nfc_me', JSON.stringify(S.me));
 // แตะปุ่มบทบาทมุมขวาบน = สลับ คนขาย ⇄ คนซื้อ ทันที (ร้านที่เปิดอยู่ยังเปิดต่อ)
@@ -744,6 +745,7 @@ $('#file-pick').addEventListener('change', async e => {
       const av = await cropImage(f, { size: 240, round: true, title: '📷 จัดรูปของฉัน' }); if (!av) return;
       S.me.avatar = av; saveMe(); renderLoginAvatar();
       if ($('#pf-av')) $('#pf-av').innerHTML = avatarHtml(av, '🙂');
+      S.store?.updateAccount?.({ name: S.me.name || null, avatar: av }).catch(() => {});
       if (S.store && S.me.role) await syncAvatar();
       toast('ใส่รูปของฉันแล้ว ✅', 'good');
     } catch (err) { toast(err?.message ? errMsg(err) : 'อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
@@ -804,8 +806,7 @@ function shopInfoSheet() {
       <button class="btn sm blue" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้</button>
       ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
     <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
-    <p class="muted" style="font-size:13px;margin-top:-4px">🧑‍🍳 เจ้าของร้าน: <b>${esc(S.me.name || '')}</b> · ชื่อคนแก้ได้ที่ <b>โปรไฟล์</b></p>
-    <p class="muted" style="font-size:12px">รหัสร้าน ${esc(S.me.shop)} · ลูกค้าใหม่ได้ 500 ฿ · ค่าขนมวันละ 100 ฿ (08:00)</p>
+    <p class="muted" style="font-size:13px;margin-top:-4px">รหัสร้าน <b>${esc(S.me.shop)}</b></p>
     <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="save-shopinfo">💾 บันทึก</button></div>`);
 }
 function hoursSheet() {
@@ -920,6 +921,7 @@ document.addEventListener('click', async e => {
       const name = $('#pf-name').value.trim();
       if (!name) { shake($('#pf-name')); return toast('ใส่ชื่อก่อนนะ 😊'); }
       S.me.name = name; saveMe(); $('#in-name').value = name;
+      S.store.updateAccount?.({ name, avatar: S.me.avatar || null }).catch(() => {});
       try {
         if (S.me.role === 'seller') await S.store.updateShop({ owner_name: name });
         else await S.store.ensureWallet({ id: myWalletId(), name, role: 'buyer' });
@@ -988,9 +990,26 @@ $('#auth-form').addEventListener('submit', async e => {
 $('#btn-logout').onclick = async () => {
   if (!confirm('ออกจากระบบ?')) return;
   if (S.me.role === 'seller' && shopLive(S.shop)) await S.store.setOpen(false).catch(() => {});
-  await S.store.signOut(); location.reload();
+  await S.store.signOut();
+  localStorage.removeItem('nfc_me'); localStorage.removeItem('nfc_device');   // เครื่องนี้ไม่ผูกกับบัญชีเดิมแล้ว
+  location.reload();
 };
-function afterAuth() {
+async function afterAuth() {
+  if (S.store.mode === 'cloud' && S.store.claimAccount) {
+    try {   // ผูกเครื่องนี้กับบัญชีอีเมล: เครื่องแรกที่เข้าระบบ = ร้าน/กระเป๋าของบัญชี เครื่องอื่นใช้ร้านเดียวกัน
+      const acc = await S.store.claimAccount({ device: deviceId, name: S.me.name || null, avatar: S.me.avatar || null });
+      if (acc?.device_id) {
+        if (acc.device_id !== deviceId) {
+          deviceId = acc.device_id; localStorage.setItem('nfc_device', deviceId);
+          if (S.me.role === 'seller') S.me.shop = mySellerShop();
+          if (S.me.role === 'buyer' && S.me.shop === mySellerShop()) S.me.shop = null;
+        }
+        if (acc.name) S.me.name = acc.name;
+        if (acc.avatar) S.me.avatar = acc.avatar;
+        saveMe(); $('#in-name').value = S.me.name || ''; renderLoginAvatar();
+      }
+    } catch (e) { console.warn('account', e); }   // ยังไม่ได้รัน SQL อัปเดต 16 → ใช้แบบผูกกับเครื่องไปก่อน
+  }
   show('v-login');
   $('#btn-logout').hidden = S.store.mode !== 'cloud';
   if (S.me.name && S.me.role) enter();
