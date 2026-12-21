@@ -451,7 +451,7 @@ const visibleProducts = () => S.products.filter(p => S.cat === 'ทั้งห�
 function prodCard(p, cart) {
   const q = cart[p.id] || 0;
   return `<button class="prod ${p.available ? '' : 'off'}" data-add="${p.id}">
-    <div class="pic">${pic(p)}<span class="zoom" data-zoom="${p.id}" aria-label="ซูมดูรูป">🔍</span></div>
+    <div class="pic">${pic(p)}</div>
     <div class="info"><div class="nm">${esc(p.name)}</div><div class="pr">${fmt(p.price)} ฿</div></div>
     ${q ? `<span class="qty">${q}</span>` : ''}</button>`;
 }
@@ -690,7 +690,7 @@ function vJobsSeller() {
 }
 function vManage() {
   const row = p => `
-      <div class="item mrow ${p.available ? '' : 'item-off'}" data-pid="${p.id}"><div class="thumb zoomable" data-zoom="${p.id}" role="button" aria-label="ซูมดูรูป">${pic(p)}<span class="zbadge">🔍</span></div>
+      <div class="item mrow ${p.available ? '' : 'item-off'}" data-pid="${p.id}"><div class="thumb zoomable" data-zoom="${p.id}" role="button" aria-label="ซูมดูรูป">${pic(p)}</div>
         <div class="body"><b>${esc(p.name)}</b><small>${fmt(p.price)} ฿</small></div>
         <button class="switch ${p.available ? 'on' : ''}" data-avail="${p.id}" role="switch" aria-checked="${p.available}" title="${p.available ? 'กดเพื่อปิดขาย' : 'กดเพื่อเปิดขาย'}">
           <span class="knob"></span><span class="lbl">${p.available ? 'เปิด' : 'ปิด'}</span></button>
@@ -1202,8 +1202,7 @@ function openZoom(id) {
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
       ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`
         : p.available ? `<div class="zq"><button data-zq="-1" aria-label="ลด">−</button><b id="zq-n">1</b><button data-zq="1" aria-label="เพิ่ม">+</button></div>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
-    ${S.me.role !== 'seller' && p.available ? `<div class="zoom-add"><button class="btn green" data-zadd="${p.id}" id="zadd">🛒 ใส่ตะกร้า · ${fmt(p.price)} ฿</button>${S.cart[p.id] ? `<small>ในตะกร้าแล้ว ${S.cart[p.id]} ชิ้น</small>` : ''}</div>` : ''}
-    <div class="zoom-hint">ถ่าง 2 นิ้ว หรือแตะ 2 ครั้งเพื่อซูม</div>`;
+    ${S.me.role !== 'seller' && p.available ? `<div class="zoom-add"><button class="btn green" data-zadd="${p.id}" id="zadd">🛒 ใส่ตะกร้า · ${fmt(p.price)} ฿</button>${S.cart[p.id] ? `<small>ในตะกร้าแล้ว ${S.cart[p.id]} ชิ้น</small>` : ''}</div>` : ''}`;
   Z.qty = 1;
   el.classList.add('on'); zApply();
   if (hd && !ready) {   // ยังโหลดรูปละเอียดไม่เสร็จ: ซ่อนรูปย่อ โชว์วงหมุน แล้วค่อยแสดงรูปชัดทีเดียว
