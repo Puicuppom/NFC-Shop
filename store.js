@@ -63,6 +63,7 @@ class LocalStore {
   async heartbeat(code = this.shop) { const db = this.db(); if (db.shops[code]) { db.shops[code].last_seen = nowIso(); this.write(db, true); } }
 
   async listProducts() { return this.db().products.filter(p => p.shop === this.shop).sort((a, b) => a.sort - b.sort || a.id - b.id); }
+  async getProductHd(id) { return this.db().products.find(p => p.id === id)?.image_hd || null; }
   async upsertProduct(p) {
     const db = this.db();
     if (p.id) Object.assign(db.products.find(x => x.id === p.id), p);
@@ -232,14 +233,25 @@ class SupaStore {
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
-  async listProducts() { return this.ok(await this.sb.from('nfc_products').select('*').eq('shop', this.shop).order('sort').order('id')); }
+  // ไม่ดึง image_hd (รูปละเอียด) ในรายการ — โหลดเฉพาะตอนซูม
+  async listProducts() { return this.ok(await this.sb.from('nfc_products').select('id,shop,name,price,category,emoji,image,available,sort,created_at').eq('shop', this.shop).order('sort').order('id')); }
+  async getProductHd(id) { const { data, error } = await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle(); return error ? null : data?.image_hd || null; }
   async upsertProduct(p) {
     const { id, created_at, ...row } = p;   // id is GENERATED ALWAYS – never send it in an update
     row.shop = this.shop;
+    if (typeof row.image_hd === 'string' && row.image_hd.startsWith('data:')) row.image_hd = await this.uploadImage(row.image_hd);
     if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
   }
   async deleteProduct(id) { this.ok(await this.sb.from('nfc_products').delete().eq('id', id)); }
+  // รูปละเอียดเก็บเป็นไฟล์ใน Supabase Storage (bucket nfc-images) แล้วเก็บแค่ลิงก์ไว้ในตาราง
+  async uploadImage(dataUrl) {
+    const blob = await (await fetch(dataUrl)).blob();
+    const path = `${this.shop}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+    const { error } = await this.sb.storage.from('nfc-images').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000', upsert: false });
+    if (error) throw new Error('image_hd upload: ' + error.message);
+    return this.sb.storage.from('nfc-images').getPublicUrl(path).data.publicUrl;
+  }
   async reorderProducts(list) { (await Promise.all(list.map(({ id, sort }) => this.sb.from('nfc_products').update({ sort }).eq('id', id)))).forEach(r => this.ok(r)); }
 
   async ensureWallet({ id, name, role }) {
