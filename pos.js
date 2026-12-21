@@ -361,7 +361,7 @@ $('#main').addEventListener('scroll', () => {
 }, { passive: true });
 
 /* ---- carousel: เลื่อนวนเอง, ปัด/ลากดูเองได้, ปล่อยมือ 3 วิแล้ววนต่อ ---- */
-const CAR_SPEED = 12;            // px ต่อวินาที (ช้าๆ อ่านทัน)
+const CAR_SPEED = 7;            // px ต่อวินาที (ช้าๆ อ่านทัน)
 const CAR_RESUME_MS = 3000;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 S.carPos = {};
