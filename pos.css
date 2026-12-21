@@ -638,3 +638,74 @@ details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14
 .zoom-add .btn { width: 100%; font-size: 18px; padding: 14px; }
 .zoom-add small { display: block; margin-top: 6px; color: rgba(255,255,255,.75); }
 .zoom-overlay .zoom-bar { padding-bottom: 10px; }
+
+/* ================= UX/UI polish (v1.55) ================= */
+/* 6: type scale — 3 sizes for headings, 2 for body */
+:root { --fs-xl: 22px; --fs-lg: 18px; --fs-md: 16px; --fs-sm: 14px; --fs-xs: 12.5px; }
+h2 { font-size: var(--fs-xl); font-weight: 700; }
+h3 { font-size: var(--fs-lg); font-weight: 700; margin: 4px 0 8px; }
+h4, .shops-h { font-size: var(--fs-md); font-weight: 700; }
+.btn { font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; }
+.btn.sm { font-size: var(--fs-sm); }
+small, .muted small { font-size: var(--fs-sm); }
+.status { font-size: var(--fs-xs); }
+/* 8: button colour rule — red = main action, green = money/confirm, white = secondary */
+.btn.blue { background: #fff; color: var(--ink); border: 2px solid var(--sand); box-shadow: 0 3px 0 var(--sand); }
+/* 5: in-app confirm dialog */
+.ask { position: fixed; inset: 0; z-index: 120; background: rgba(30,18,12,.45); display: none; align-items: center; justify-content: center; padding: 20px; }
+.ask.on { display: flex; animation: fadein .12s; }
+.ask-box { background: #fffaf3; border-radius: 22px; padding: 20px 18px 16px; width: min(380px, 100%); box-shadow: 0 20px 50px rgba(0,0,0,.3); animation: pop .16s ease-out; }
+.ask-box p { margin: 0 0 16px; font-size: var(--fs-md); line-height: 1.5; color: var(--ink); }
+.ask-box small { color: var(--muted); }
+.ask-line { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--sand); }
+.ask-line.total { border: 0; font-size: var(--fs-lg); padding-top: 8px; }
+@keyframes pop { from { transform: scale(.94); opacity: 0; } }
+/* 3: order progress steps */
+.steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); margin: 8px 0 2px; padding: 0; counter-reset: s; }
+.steps li { position: relative; text-align: center; font-size: 11.5px; color: var(--muted); }
+.steps li i { display: block; width: 14px; height: 14px; margin: 0 auto 3px; border-radius: 50%; background: #e9ddd0; position: relative; z-index: 1; }
+.steps li::before { content: ''; position: absolute; top: 6px; left: -50%; width: 100%; height: 3px; background: #e9ddd0; }
+.steps li:first-child::before { display: none; }
+.steps li.done i, .steps li.done::before { background: var(--green, #2ea05a); }
+.steps li.now i { box-shadow: 0 0 0 4px rgba(46,160,90,.25); }
+.steps li.now span, .steps li.done span { color: var(--ink); font-weight: 600; }
+/* 4: seller wait time + fresh order */
+.order .wait { font-size: var(--fs-xs); color: var(--muted); margin-top: 4px; }
+.order .wait.late { color: #c0392b; font-weight: 600; }
+.order.fresh { box-shadow: 0 0 0 3px #f6cf62, 0 4px 0 var(--sand); animation: nudge 1.4s ease-in-out 3; }
+/* 9: skeleton */
+.sk-bar { height: 52px; border-radius: 16px; margin-bottom: 14px; }
+.sk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.sk-card { border-radius: 18px; background: #fff; overflow: hidden; padding-bottom: 10px; }
+.sk-card i { display: block; aspect-ratio: 1; }
+.sk-card b, .sk-card s { display: block; height: 14px; margin: 10px 10px 0; border-radius: 7px; }
+.sk-card s { width: 40%; }
+.sk-bar, .sk-card i, .sk-card b, .sk-card s { background: linear-gradient(90deg, #efe4d7 25%, #f8f1e8 50%, #efe4d7 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+/* 10: menu names up to 2 lines, price aligned at bottom */
+.prod { display: flex; flex-direction: column; }
+.prod .info { display: flex; flex-direction: column; flex: 1; }
+.prod .nm { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; min-height: 2.4em; }
+.prod .pr { margin-top: auto; }
+/* 11/12: my shop button + labelled shop switch */
+.hello-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hello-row .hello { margin: 0; }
+.shops-btn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; gap: 1px; padding: 4px 10px; }
+.shops-btn small { font-size: 10px; font-weight: 600; color: var(--ink); }
+/* 13: empty-state buttons */
+.empty .btn { margin-top: 12px; }
+/* 1: cart bar floats above tabs, clearer */
+.cartbar b { font-size: var(--fs-lg); }
+.cartbar .btn { padding: 12px 18px; }
+/* header fits on phones with the labelled shop button (v1.55) */
+@media (max-width: 480px) {
+  #btn-switch [data-r] { font-size: 0; }
+  #btn-switch [data-r]::after { font-size: 14px; font-weight: 700; }
+  #btn-switch [data-r="seller"]::after { content: 'ขาย'; }
+  #btn-switch [data-r="buyer"]::after { content: 'ซื้อ'; }
+  #wallet-chip { padding-left: 8px; padding-right: 8px; }
+  .shops-btn { padding: 3px 6px; }
+  .shops-btn span { font-size: 16px; }
+  .shops-btn small { font-size: 9.5px; }
+}
+.shops-btn[hidden] { display: none !important; }
