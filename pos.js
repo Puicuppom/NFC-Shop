@@ -187,6 +187,7 @@ async function refresh() {
         S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(), S.store.listJobs(),
       ]);
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs });
+      prefetchHd(products);
       if (S.me.role === 'seller') S.personalW = await S.store.getWallet(buyerWalletId(deviceId));
       notifyChanges();
     }
@@ -1084,17 +1085,39 @@ function openZoom(id) {
   Z.s = 1; Z.x = 0; Z.y = 0; Z.pts.clear(); Z.pid = id;
   let el = $('#zoom');
   if (!el) { el = document.createElement('div'); el.id = 'zoom'; el.className = 'zoom-overlay'; document.body.appendChild(el); zBind(el); }
+  const hd = p.image_hd, ready = hd && HD.get(hd)?.ok;
   el.innerHTML = `<button class="zoom-x" data-zclose aria-label="ปิด">✕</button>
-    <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${p.image}" alt="" draggable="false">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}</div>
+    <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${ready ? hd : p.image}" alt="" draggable="false" class="${hd && !ready ? 'wait' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
+      ${hd && !ready ? '<div class="zoom-spin" id="zoom-spin"></div>' : ''}</div>
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
       ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`
         : p.available ? `<button class="btn" data-zadd="${p.id}">+ ใส่ตะกร้า${S.cart[p.id] ? ` (${S.cart[p.id]})` : ''}</button>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
     <div class="zoom-hint">ถ่าง 2 นิ้ว หรือแตะ 2 ครั้งเพื่อซูม</div>`;
   el.classList.add('on'); zApply();
-  if (p.image) S.store.getProductHd?.(p.id).then(hd => {
-    const im = $('#zoom-img');
-    if (hd && Z.pid === id && im?.tagName === 'IMG') { const pre = new Image(); pre.onload = () => { if (Z.pid === id) im.src = hd; }; pre.src = hd; }
-  }).catch(() => {});
+  if (hd && !ready) {   // ยังโหลดรูปละเอียดไม่เสร็จ: ซ่อนรูปย่อ โชว์วงหมุน แล้วค่อยแสดงรูปชัดทีเดียว
+    const show = src => { if (Z.pid !== id) return; const im = $('#zoom-img'); if (im) { im.src = src; im.classList.remove('wait'); } $('#zoom-spin')?.remove(); };
+    const t = setTimeout(() => show(p.image), 8000);          // เน็ตช้ามาก → ใช้รูปย่อไปก่อน
+    loadHd(hd, true).then(ok => { clearTimeout(t); show(ok ? hd : p.image); });
+  }
+}
+/* โหลดรูปละเอียดล่วงหน้าแบบเงียบๆ เพื่อให้กดซูมแล้วชัดทันที */
+const HD = new Map();   // url → { ok, promise }
+function loadHd(url, urgent) {
+  let e = HD.get(url);
+  if (!e) {
+    e = { ok: false };
+    e.promise = new Promise(res => { const im = new Image(); if (!urgent) im.fetchPriority = 'low'; im.decoding = 'async';
+      im.onload = () => { e.ok = true; res(true); }; im.onerror = () => { HD.delete(url); res(false); }; im.src = url; });
+    HD.set(url, e);
+  }
+  return e.promise;
+}
+let hdQ = [];
+function prefetchHd(list) {
+  if (!['menu', 'manage'].includes(S.tab)) return;
+  hdQ = (list || []).filter(p => p.image_hd && p.available !== false && !HD.has(p.image_hd)).map(p => p.image_hd);
+  const next = () => { const u = hdQ.shift(); if (!u) return; loadHd(u).then(() => (window.requestIdleCallback || setTimeout)(next)); };
+  next(); next();   // ทีละ 2 รูป
 }
 function closeZoom() { $('#zoom')?.classList.remove('on'); Z.pid = null; }
 function zBind(el) {

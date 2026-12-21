@@ -573,3 +573,8 @@ details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14
 .pf-head .avatar.big { width: 84px; height: 84px; flex: none; }
 .pf-wallet { margin-top: 6px; background: #fff; border-radius: 12px; padding: 8px 12px; box-shadow: 0 3px 0 var(--sand); }
 .pf-links { text-align: center; margin-top: 12px; }
+/* zoom: wait for HD instead of showing blurry thumb (v1.45.1) */
+#zoom-img.wait { opacity: 0; }
+#zoom-img { transition: opacity .2s; }
+.zoom-spin { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; animation: zspin .8s linear infinite; }
+@keyframes zspin { to { transform: rotate(360deg); } }

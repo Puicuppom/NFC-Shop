@@ -234,7 +234,13 @@ class SupaStore {
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
   // ไม่ดึง image_hd (รูปละเอียด) ในรายการ — โหลดเฉพาะตอนซูม
-  async listProducts() { return this.ok(await this.sb.from('nfc_products').select('id,shop,name,price,category,emoji,image,available,sort,created_at').eq('shop', this.shop).order('sort').order('id')); }
+  async listProducts() {   // image_hd ตอนนี้เป็นแค่ลิงก์ไฟล์ (สั้น) จึงดึงมาด้วยได้ เพื่อโหลดรูปละเอียดล่วงหน้า
+    const cols = 'id,shop,name,price,category,emoji,image,available,sort,created_at';
+    const q = c => this.sb.from('nfc_products').select(c).eq('shop', this.shop).order('sort').order('id');
+    let r = this.noHd ? null : await q(cols + ',image_hd');
+    if (!r || r.error) { if (r?.error && String(r.error.message).includes('image_hd')) this.noHd = true; r = await q(cols); }
+    return (this.ok(r) || []).map(p => (p.image_hd?.startsWith('data:') ? { ...p, image_hd: null } : p));
+  }
   async getProductHd(id) { const { data, error } = await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle(); return error ? null : data?.image_hd || null; }
   async upsertProduct(p) {
     const { id, created_at, ...row } = p;   // id is GENERATED ALWAYS – never send it in an update
