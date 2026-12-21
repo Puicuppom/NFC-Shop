@@ -124,7 +124,7 @@ async function enter() {
     await S.store.ensureWallet({ id: myWalletId(), name: 'ลิ้นชักร้าน', role: 'shop' });
     S.tab = 'incoming';
   } else {
-    await enterShop(S.me.shop, true);
+    await enterShop(null, true);   // คนซื้อเริ่มที่หน้าเลือกร้านเสมอ
   }
   S.cart = {}; S.seenOrders = null; S.seenTopups = null;
   document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === S.me.role));
@@ -193,7 +193,7 @@ async function refresh() {
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs, myAll });
       if (shop) { S.shopNames ||= {}; S.shopNames[shop.code] = shop.name; }
       prefetchHd(products); pruneHd(products);
-      if (shop) {   // จำรูป/ชื่อร้านไว้แสดงในหน้าโหลดครั้งหน้า
+      if (shop && S.me.role === 'seller') {   // จำรูป/ชื่อร้านของเราไว้แสดงในหน้าโหลดครั้งหน้า
         const sp = JSON.stringify({ logo: shop.logo || null, name: shop.name || '', role: S.me.role });
         if (localStorage.getItem('nfc_splash') !== sp) try { localStorage.setItem('nfc_splash', sp); } catch {}
       }
