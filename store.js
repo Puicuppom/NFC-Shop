@@ -268,7 +268,10 @@ class SupaStore {
     if (old.length) { const r = await this.sb.storage.from('nfc-images').remove(old); if (r.error) throw new Error(r.error.message); }
     return old.length;
   }
-  removeImage(url) {
+  async removeImage(url) {
+    // เมนูซ้ำ (จากบั๊กเก่า) อาจใช้ไฟล์เดียวกัน → ลบไฟล์เฉพาะตอนไม่มีเมนูไหนใช้แล้ว
+    const { data } = await this.sb.from('nfc_products').select('id').eq('image_hd', url).limit(1);
+    if (data?.length) return;
     const m = String(url).split('/object/public/nfc-images/')[1];
     if (m) this.sb.storage.from('nfc-images').remove([decodeURIComponent(m.split('?')[0])]).catch(() => {});
   }
