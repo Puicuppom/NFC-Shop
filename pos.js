@@ -1132,11 +1132,8 @@ async function afterAuth() {
     } catch (e) { console.warn('account', e); }   // ยังไม่ได้รัน SQL อัปเดต 16 → ใช้แบบผูกกับเครื่องไปก่อน
   }
   $('#btn-logout').hidden = S.store.mode !== 'cloud';
-  // เคยตั้งชื่อแล้วแต่เครื่องนี้ยังไม่รู้บทบาท (เครื่องใหม่/เพิ่งเข้าระบบ) → มีร้านแล้วเข้าเป็นคนขาย ไม่งั้นเป็นคนซื้อ
-  if (S.me.name && !S.me.role) {
-    try { S.store.setShop(mySellerShop()); const sh = await S.store.getShop(); S.me.role = sh ? 'seller' : 'buyer'; S.me.shop = sh ? mySellerShop() : null; saveMe(); }
-    catch { /* ไม่รู้ → ให้เลือกเอง */ }
-  }
+  // เปิดแอปทุกครั้ง: เข้าร้านตัวเอง (โหมดคนขาย) ก่อนเสมอ
+  if (S.me.name) { S.me.role = 'seller'; S.me.shop = mySellerShop(); saveMe(); }
   if (S.me.name && S.me.role) {   // ไม่ใช่ครั้งแรก: ข้ามหน้าเริ่มต้น เข้าแอปเลย
     show('v-splash');
     try { await enter(); return; } catch (e) { console.warn('enter', e); toast(errMsg(e), 'bad'); }

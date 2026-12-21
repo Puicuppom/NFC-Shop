@@ -17,8 +17,7 @@
     <div class="splash"><img id="splash-img" src="assets/mascot.png" alt="" /><h1 class="logo" id="splash-name">NFC</h1><p id="splash-msg">กำลังเปิดร้าน…</p><div class="dots"><i></i><i></i><i></i></div></div>
     <script>/* รูปร้านล่าสุด แสดงทันทีตอนเปิดแอป */
       try { const s = JSON.parse(localStorage.getItem('nfc_splash') || 'null'), me = JSON.parse(localStorage.getItem('nfc_me') || '{}');
-        if (me.role === 'buyer') document.getElementById('splash-msg').textContent = 'กำลังโหลดร้านค้า…';
-        else if (s) { if (s.logo) document.getElementById('splash-img').src = s.logo;
+        if (s) { if (s.logo) document.getElementById('splash-img').src = s.logo;
           if (s.name) { const n = document.getElementById('splash-name'); n.textContent = s.name; n.classList.add('shopname'); }
           document.getElementById('splash-msg').textContent = 'กำลังเปิดร้าน…'; } } catch (e) {}
     </script>
