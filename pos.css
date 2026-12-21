@@ -690,8 +690,7 @@ small, .muted small { font-size: var(--fs-sm); }
 /* 11/12: my shop button + labelled shop switch */
 .hello-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hello-row .hello { margin: 0; }
-.shops-btn { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; gap: 1px; padding: 4px 10px; }
-.shops-btn small { font-size: 10px; font-weight: 600; color: var(--ink); }
+
 /* 13: empty-state buttons */
 .empty .btn { margin-top: 12px; }
 /* 1: cart bar floats above tabs, clearer */
@@ -704,8 +703,5 @@ small, .muted small { font-size: var(--fs-sm); }
   #btn-switch [data-r="seller"]::after { content: 'ขาย'; }
   #btn-switch [data-r="buyer"]::after { content: 'ซื้อ'; }
   #wallet-chip { padding-left: 8px; padding-right: 8px; }
-  .shops-btn { padding: 3px 6px; }
-  .shops-btn span { font-size: 16px; }
-  .shops-btn small { font-size: 9.5px; }
 }
 .shops-btn[hidden] { display: none !important; }
