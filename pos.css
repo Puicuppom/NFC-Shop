@@ -630,3 +630,11 @@ details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14
 .other-row.hot { background: #fff8e1; box-shadow: 0 3px 0 #f0c75e; }
 .other-row .go { font-size: 22px; color: var(--muted); }
 .tabs .dot.calm { background: #8a7a6d; }
+/* product detail add (v1.54) */
+.zq { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.12); border-radius: 999px; padding: 4px; }
+.zq button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: #fff; color: var(--ink); font-size: 22px; font-weight: 700; }
+.zq b { min-width: 28px; text-align: center; font-size: 20px; color: #fff; }
+.zoom-add { padding: 0 16px calc(14px + env(safe-area-inset-bottom)); background: rgba(0,0,0,.35); text-align: center; }
+.zoom-add .btn { width: 100%; font-size: 18px; padding: 14px; }
+.zoom-add small { display: block; margin-top: 6px; color: rgba(255,255,255,.75); }
+.zoom-overlay .zoom-bar { padding-bottom: 10px; }

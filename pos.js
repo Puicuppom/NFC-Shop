@@ -950,9 +950,7 @@ document.addEventListener('click', async e => {
   if (d.add) {
     const p = product(+d.add);
     if (!p?.available) return toast('เมนูนี้หมดแล้ว 😢');
-    if (!shopLive(S.shop)) return toast('ร้านปิดแล้ว 🔒');
-    const cart = S.cart;
-    cart[p.id] = (cart[p.id] || 0) + 1; sfx.tap(); return render();
+    sfx.tap(); return openZoom(p.id);   // แตะเมนู = เปิดดูก่อน ต้องกด “ใส่ตะกร้า” อีกที (กันเผลอกด)
   }
   if (d.cart) {
     S.cart[d.cart] = Math.max(0, (S.cart[d.cart] || 0) + +d.d); if (!S.cart[d.cart]) delete S.cart[d.cart];
@@ -1203,8 +1201,10 @@ function openZoom(id) {
       ${hd && !ready ? '<div class="zoom-spin" id="zoom-spin"></div>' : ''}</div>
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
       ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`
-        : p.available ? `<button class="btn" data-zadd="${p.id}">+ ใส่ตะกร้า${S.cart[p.id] ? ` (${S.cart[p.id]})` : ''}</button>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
+        : p.available ? `<div class="zq"><button data-zq="-1" aria-label="ลด">−</button><b id="zq-n">1</b><button data-zq="1" aria-label="เพิ่ม">+</button></div>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
+    ${S.me.role !== 'seller' && p.available ? `<div class="zoom-add"><button class="btn green" data-zadd="${p.id}" id="zadd">🛒 ใส่ตะกร้า · ${fmt(p.price)} ฿</button>${S.cart[p.id] ? `<small>ในตะกร้าแล้ว ${S.cart[p.id]} ชิ้น</small>` : ''}</div>` : ''}
     <div class="zoom-hint">ถ่าง 2 นิ้ว หรือแตะ 2 ครั้งเพื่อซูม</div>`;
+  Z.qty = 1;
   el.classList.add('on'); zApply();
   if (hd && !ready) {   // ยังโหลดรูปละเอียดไม่เสร็จ: ซ่อนรูปย่อ โชว์วงหมุน แล้วค่อยแสดงรูปชัดทีเดียว
     const show = src => { if (Z.pid !== id) return; const im = $('#zoom-img'); if (im) { im.src = src; im.classList.remove('wait'); } $('#zoom-spin')?.remove(); };
@@ -1268,12 +1268,18 @@ function zBind(el) {
     if (e.target.closest('[data-zclose]') || e.target === el) return closeZoom();
     const ed = e.target.closest('[data-zedit]');
     if (ed) { closeZoom(); document.querySelector(`[data-edit="${ed.dataset.zedit}"]`)?.click(); return; }
+    const q = e.target.closest('[data-zq]');
+    if (q) {
+      const p = product(Z.pid); Z.qty = Math.max(1, Math.min(20, (Z.qty || 1) + +q.dataset.zq)); sfx.tap();
+      $('#zq-n').textContent = Z.qty; $('#zadd').textContent = `🛒 ใส่ตะกร้า ${Z.qty > 1 ? Z.qty + ' ชิ้น ' : ''}· ${fmt(p.price * Z.qty)} ฿`;
+      return;
+    }
     const a = e.target.closest('[data-zadd]');
     if (a) {
       const p = product(+a.dataset.zadd);
       if (!shopLive(S.shop)) return toast('ร้านปิดแล้ว 🔒');
-      S.cart[p.id] = (S.cart[p.id] || 0) + 1; sfx.tap(); render();
-      a.textContent = `+ ใส่ตะกร้า (${S.cart[p.id]})`; toast(`🛒 ใส่ ${p.name} แล้ว`, 'good');
+      S.cart[p.id] = (S.cart[p.id] || 0) + (Z.qty || 1); sfx.tap(); closeZoom(); render();
+      toast(`🛒 ใส่ ${p.name} ×${Z.qty || 1} แล้ว`, 'good');
     }
   });
   el.addEventListener('pointerdown', e => {
