@@ -199,7 +199,54 @@ class LocalStore {
 
 /* ====================== SUPABASE STORE ====================== */
 class SupaStore {
-  constructor(sb) { this.mode = 'cloud'; this.sb = sb; this.shop = null; }
+  constructor(sb) {
+    this.mode = 'cloud'; this.sb = sb; this.shop = null;
+    // แคชข้อมูลหนัก (รูป data URL) — ดึงซ้ำเฉพาะตอนมีการเปลี่ยนแปลง หรือทุก 5 นาที → ประหยัดเน็ตมาก
+    this.TTL = 5 * 60 * 1000;
+    this.logo = new Map();      // shop code → { logo, owner_avatar, t }
+    this.img = new Map();       // product id → image
+    this.imgAt = {};            // shop code → เวลาโหลดรูปเมนูล่าสุด
+    this.av = new Map();        // wallet id → { avatar, t }
+    this.light = {};            // table → ใช้รายชื่อคอลัมน์เบาได้ไหม
+  }
+  // เลือกคอลัมน์เบา ถ้าฐานข้อมูลยังไม่มีบางคอลัมน์ (ยังไม่รัน SQL) ถอยไปใช้ '*'
+  async sel(table, cols, build) {
+    if (this.light[table] !== false) {
+      const r = await build(this.sb.from(table).select(cols));
+      if (!r.error) { this.light[table] = true; return r.data; }
+      if (!/column|does not exist|schema cache/i.test(r.error.message)) throw new Error(r.error.message);
+      this.light[table] = false;
+    }
+    return this.ok(await build(this.sb.from(table).select('*')));
+  }
+  invalidate(table) {
+    if (table === 'nfc_products') this.imgAt = {};
+    if (table === 'nfc_shops') this.logo.forEach(v => { v.t = 0; });
+  }
+  async logos(codes, force) {   // โลโก้/รูปเจ้าของร้าน แบบแคช
+    const now = Date.now(); this._lp ||= new Map();
+    const need = codes.filter(c => (force || !this.logo.has(c) || now - this.logo.get(c).t > this.TTL) && !this._lp.has(c));
+    if (need.length) {   // ดึงทีเดียว แม้หลายจุดขอพร้อมกัน
+      const p = this.sb.from('nfc_shops').select('code,logo,owner_avatar').in('code', need).then(r => (this.ok(r) || [])
+        .forEach(x => this.logo.set(x.code, { logo: x.logo, owner_avatar: x.owner_avatar, t: Date.now() })));
+      need.forEach(c => this._lp.set(c, p));
+      p.finally(() => need.forEach(c => this._lp.delete(c))).catch(() => {});
+    }
+    await Promise.all(codes.map(c => this._lp.get(c)).filter(Boolean));
+  }
+  withLogo(sh) { const l = this.logo.get(sh.code); return l ? { ...sh, logo: l.logo, owner_avatar: l.owner_avatar } : sh; }
+  async avatars(ids) {
+    const now = Date.now(); this._ap ||= new Map();
+    const need = ids.filter(id => (!this.av.has(id) || now - this.av.get(id).t > this.TTL) && !this._ap.has(id));
+    if (need.length) {
+      const p = this.sb.from('nfc_wallets').select('id,avatar').in('id', need).then(r => (this.ok(r) || [])
+        .forEach(x => this.av.set(x.id, { avatar: x.avatar, t: Date.now() })));
+      need.forEach(id => this._ap.set(id, p));
+      p.finally(() => need.forEach(id => this._ap.delete(id))).catch(() => {});
+    }
+    await Promise.all(ids.map(id => this._ap.get(id)).filter(Boolean));
+  }
+  withAv(w) { return w ? { ...w, avatar: this.av.get(w.id)?.avatar ?? w.avatar ?? null } : w; }
   async session() { return (await this.sb.auth.getSession()).data.session; }
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
   async signOut() { await this.sb.auth.signOut(); }
@@ -211,13 +258,16 @@ class SupaStore {
 
   async listOpenShops() {
     const since = new Date(Date.now() - SHOP_STALE_MS).toISOString();
-    let res = await this.sb.from('nfc_shops').select('*')
+    let res = await this.sb.from('nfc_shops').select('code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close')
       .or(`sched_on.eq.true,and(is_open.eq.true,last_seen.gt.${since})`).order('last_seen', { ascending: false, nullsFirst: false });
     if (res.error) res = await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since);   // ยังไม่ได้รัน SQL อัปเดต 12
     const shops = this.ok(res).filter(isLive);
     if (!shops.length) return [];
-    const prods = this.ok(await this.sb.from('nfc_products').select('shop').eq('available', true).in('shop', shops.map(s => s.code)));
-    return shops.map(s => ({ ...s, menu_count: prods.filter(p => p.shop === s.code).length }));
+    const [prods] = await Promise.all([
+      this.sb.from('nfc_products').select('shop').eq('available', true).in('shop', shops.map(s => s.code)).then(r => this.ok(r)),
+      this.logos(shops.map(s => s.code)),
+    ]);
+    return shops.map(s => ({ ...this.withLogo(s), menu_count: prods.filter(p => p.shop === s.code).length }));
   }
   async claimShop({ code, name, ownerName, ownerDevice, ownerAvatar = null }) {
     const sb = this.sb;
@@ -230,19 +280,29 @@ class SupaStore {
     await sb.from('nfc_wallets').upsert({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 }, { onConflict: 'id', ignoreDuplicates: true });
     return this.ok(await sb.from('nfc_shops').select('*').eq('code', code).single());
   }
-  async getShop() { return this.ok(await this.sb.from('nfc_shops').select('*').eq('code', this.shop).maybeSingle()); }
+  async getShop() {
+    const sh = await this.sel('nfc_shops', 'code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close', q => q.eq('code', this.shop).maybeSingle());
+    if (!sh) return sh;
+    if ('logo' in sh) { this.logo.set(sh.code, { logo: sh.logo, owner_avatar: sh.owner_avatar, t: Date.now() }); return sh; }
+    await this.logos([sh.code]); return this.withLogo(sh);
+  }
   async getShopsInfo(codes) { return this.ok(await this.sb.from('nfc_shops').select('code,name,logo').in('code', codes)) || []; }
-  async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); }
+  async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); if ('logo' in patch || 'owner_avatar' in patch) this.logo.delete(this.shop); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
   // ไม่ดึง image_hd (รูปละเอียด) ในรายการ — โหลดเฉพาะตอนซูม
   async listProducts() {   // image_hd ตอนนี้เป็นแค่ลิงก์ไฟล์ (สั้น) จึงดึงมาด้วยได้ เพื่อโหลดรูปละเอียดล่วงหน้า
-    const cols = 'id,shop,name,price,category,emoji,image,available,sort,created_at';
+    const cols = 'id,shop,name,price,category,emoji,available,sort,created_at';
     const q = c => this.sb.from('nfc_products').select(c).eq('shop', this.shop).order('sort').order('id');
     let r = this.noHd ? null : await q(cols + ',image_hd');
     if (!r || r.error) { if (r?.error && String(r.error.message).includes('image_hd')) this.noHd = true; r = await q(cols); }
-    return (this.ok(r) || []).map(p => (p.image_hd?.startsWith('data:') ? { ...p, image_hd: null } : p));
+    const rows = this.ok(r) || [];
+    if (Date.now() - (this.imgAt[this.shop] || 0) > this.TTL || rows.some(p => !this.img.has(p.id))) {   // รูปเมนู: โหลดเมื่อเปลี่ยน/ทุก 5 นาที
+      (this.ok(await this.sb.from('nfc_products').select('id,image').eq('shop', this.shop)) || []).forEach(x => this.img.set(x.id, x.image));
+      this.imgAt[this.shop] = Date.now();
+    }
+    return rows.map(p => ({ ...p, image: this.img.get(p.id) ?? null, image_hd: p.image_hd?.startsWith?.('data:') ? null : (p.image_hd ?? null) }));
   }
   async getProductHd(id) { const { data, error } = await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle(); return error ? null : data?.image_hd || null; }
   async upsertProduct(p) {
@@ -251,6 +311,7 @@ class SupaStore {
     let old = null;
     if (id && 'image_hd' in row) old = (await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle()).data?.image_hd || null;
     if (typeof row.image_hd === 'string' && row.image_hd.startsWith('data:')) row.image_hd = await this.uploadImage(row.image_hd);
+    this.imgAt[this.shop] = 0;
     if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
     if (old && old !== row.image_hd) this.removeImage(old);   // เปลี่ยน/เอารูปออก → ลบไฟล์เก่าทิ้ง
@@ -292,11 +353,16 @@ class SupaStore {
     return this.ok(await this.sb.rpc('nfc_ensure_wallet', { p_id: id, p_shop: this.shop, p_name: name, p_role: role }));
   }
   async listWallets() {
-    return this.ok(await this.sb.from('nfc_wallets').select('*')
-      .or(`and(role.eq.shop,shop.eq.${this.shop}),and(role.eq.buyer,last_shop.eq.${this.shop})`).order('name'));
+    const ws = await this.sel('nfc_wallets', 'id,shop,name,role,balance,last_shop,last_daily,updated_at', q => q.or(`and(role.eq.shop,shop.eq.${this.shop}),and(role.eq.buyer,last_shop.eq.${this.shop})`).order('name'));
+    if (ws.length && !('avatar' in ws[0])) await this.avatars(ws.filter(w => w.role === 'buyer').map(w => w.id));
+    return ws.map(w => this.withAv(w));
   }
-  async getWallet(id) { return this.ok(await this.sb.from('nfc_wallets').select('*').eq('id', id).maybeSingle()); }
-  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); }
+  async getWallet(id) {
+    const w = await this.sel('nfc_wallets', 'id,shop,name,role,balance,last_shop,last_daily,updated_at', q => q.eq('id', id).maybeSingle());
+    if (w && !('avatar' in w)) await this.avatars([id]);
+    return this.withAv(w);
+  }
+  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); this.av.set(id, { avatar, t: Date.now() }); }
   async topup(walletId, amount, note = 'เติมเงิน') { this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note })); }
   async placeOrder({ buyerId, buyerName, items, total }) {
     return this.ok(await this.sb.rpc('nfc_place_order', {
@@ -304,7 +370,7 @@ class SupaStore {
     }));
   }
   async confirmPayment(id) { this.ok(await this.sb.rpc('nfc_confirm_payment', { p_id: id })); }
-  async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(200)); }
+  async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(120)); }
   // ออเดอร์ของคนซื้อทุกร้าน (ไว้แจ้งเตือนแม้ไม่ได้อยู่ในร้านนั้น)
   async listMyOrders(buyerId) { return this.ok(await this.sb.from('nfc_orders').select('id,shop,buyer_id,status,total,created_at').eq('buyer_id', buyerId).order('id', { ascending: false }).limit(60)); }
   async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
@@ -321,16 +387,20 @@ class SupaStore {
   async claimDaily(walletId) { return this.ok(await this.sb.rpc('nfc_claim_daily', { p_wallet: walletId })) || 0; }
   async withdraw({ to, name, amount }) { this.ok(await this.sb.rpc('nfc_withdraw', { p_shop: this.shop, p_to: to, p_name: name, p_amount: amount })); }
   async decideTopup(id, approve) { this.ok(await this.sb.rpc('nfc_decide_topup', { p_id: id, p_approve: approve })); }
-  async listTxns(walletId) { return this.ok(await this.sb.from('nfc_txns').select('*').eq('wallet_id', walletId).order('id', { ascending: false }).limit(100)); }
+  async listTxns(walletId) { return this.ok(await this.sb.from('nfc_txns').select('*').eq('wallet_id', walletId).order('id', { ascending: false }).limit(50)); }
   subscribe(cb) {
-    let t;
-    const fire = () => { clearTimeout(t); t = setTimeout(cb, 150); };
+    let t, missed = false, live = false, last = 0;
+    const run = () => { if (document.hidden) { missed = true; return; } last = Date.now(); cb(); };
+    const fire = () => { clearTimeout(t); t = setTimeout(run, 250); };
     const ch = this.sb.channel('nfc-all');
-    ['nfc_orders', 'nfc_wallets', 'nfc_products', 'nfc_shops', 'nfc_topup_requests', 'nfc_jobs'].forEach(table =>
-      ch.on('postgres_changes', { event: '*', schema: 'public', table }, fire));
-    ch.subscribe();
-    setInterval(() => !document.hidden && cb(), 10000); // safety net if realtime is off
-    window.addEventListener('focus', cb);
+    // ไม่ฟัง nfc_shops / nfc_wallets แบบ realtime: แถวมีรูป (โลโก้/อวตาร) ส่งมาทั้งแถวทุกครั้ง และร้านส่งสัญญาณทุก 30 วิ → เปลืองเน็ต
+    // การจ่ายเงิน/ค่าจ้างมีเหตุการณ์ใน orders / topup_requests อยู่แล้ว ส่วนร้านเปิด-ปิดใช้การเช็กรอบๆ แทน
+    ['nfc_orders', 'nfc_products', 'nfc_topup_requests', 'nfc_jobs'].forEach(table =>
+      ch.on('postgres_changes', { event: '*', schema: 'public', table }, () => { this.invalidate(table); fire(); }));
+    ch.subscribe(st => { live = st === 'SUBSCRIBED'; });
+    // สำรองกรณี realtime หลุด: ต่ออยู่ → เช็กทุก 30 วิ · หลุด → ทุก 10 วิ · พับแอปไว้ → ไม่ดึงเลย
+    setInterval(() => { if (!document.hidden && Date.now() - last > (live ? 30000 : 10000) - 500) run(); }, 5000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && (missed || Date.now() - last > 5000)) { missed = false; run(); } });
   }
 }
 
