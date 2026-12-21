@@ -312,7 +312,7 @@ function render() {
   setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
   const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
   const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
-  const myActive = S.me.role === 'buyer' ? (S.myAll || []).filter(o => UNPAID.includes(o.status)) : [];
+  const myActive = S.orders.filter(o => o.buyer_id === myWalletId() && UNPAID.includes(o.status));   // เฉพาะร้านนี้
   const myReady = myActive.length, myHot = myActive.some(o => o.status === 'served');
   setHTML($('#tabs'), TABS[S.me.role].map(([id, emo, label]) => {
     const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : (id === 'jobs' && jobsDot) ? jobsDot : 0;
@@ -575,14 +575,12 @@ function otherShopsStrip() {
 }
 function vMyOrders() {
   const mine = S.orders.filter(o => o.buyer_id === myWalletId());
-  if (!mine.length && otherShopsStrip()) return `${otherShopsStrip()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์ที่ร้านนี้</div>`;
   if (!mine.length) return `${notifyBanner()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์<br><small>ไปเลือกของที่แท็บ 🍗 เมนู ได้เลย</small></div>`;
   const unpaid = myUnpaid(), active = mine.filter(o => UNPAID.includes(o.status)), done = mine.filter(o => !UNPAID.includes(o.status));
-  const strip = otherShopsStrip();
   const act = o => o.status === 'served' ? `<button class="btn sm blue grow" data-bill="${o.id}">🧾 เรียกเก็บเงิน ${fmt(o.total)} ฿</button>`
     : o.status === 'ordered' ? `<small class="muted grow">🍳 คนขายกำลังทำ…</small>`
     : o.status === 'billing' ? `<small class="muted grow">⏳ รอคนขายยืนยันรับเงิน</small>` : '';
-  return `${notifyBanner()}${strip}
+  return `${notifyBanner()}
     ${unpaid ? `<div class="strip"><span>ยังไม่ได้จ่าย <b>${fmt(unpaid)} ฿</b></span><small class="muted">👛 ${fmt(myWallet()?.balance)} ฿</small></div>` : ''}
     ${active.length ? `<div class="list orders-grid">${active.map(o => orderCard(o, act(o))).join('')}</div>` : '<p class="muted center">ไม่มีออเดอร์ค้าง 👍</p>'}
     ${foldList('ประวัติออเดอร์', done)}`;
