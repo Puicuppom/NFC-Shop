@@ -132,6 +132,7 @@ class LocalStore {
     this.write(db);
   }
   async listOrders() { return this.db().orders.filter(o => o.shop === this.shop).sort((a, b) => b.id - a.id).slice(0, 200); }
+  async listMyOrders(buyerId) { return this.db().orders.filter(o => o.buyer_id === buyerId).sort((a, b) => b.id - a.id).slice(0, 60); }
   async setOrderStatus(id, status) { const db = this.db(); db.orders.find(o => o.id === id).status = status; this.write(db); }
   async cancelOrder(id) {
     const db = this.db();
@@ -302,6 +303,8 @@ class SupaStore {
   }
   async confirmPayment(id) { this.ok(await this.sb.rpc('nfc_confirm_payment', { p_id: id })); }
   async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(200)); }
+  // ออเดอร์ของคนซื้อทุกร้าน (ไว้แจ้งเตือนแม้ไม่ได้อยู่ในร้านนั้น)
+  async listMyOrders(buyerId) { return this.ok(await this.sb.from('nfc_orders').select('id,shop,buyer_id,status,total,created_at').eq('buyer_id', buyerId).order('id', { ascending: false }).limit(60)); }
   async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
   async listJobs() { return this.ok(await this.sb.from('nfc_jobs').select('*').eq('shop', this.shop).eq('active', true).order('id')); }

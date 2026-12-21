@@ -180,13 +180,18 @@ async function refresh() {
   try {
     if (S.me.role === 'buyer' && S.shop && isMyShop(S.shop)) { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; toast('ซื้อของร้านตัวเองไม่ได้นะ 🙅', 'bad'); }
     if (!inShop()) {
-      const [openShops, myW, txns] = await Promise.all([S.store.listOpenShops(), S.store.getWallet(myWalletId()), S.store.listTxns(myWalletId())]);
-      Object.assign(S, { openShops, myW, txns, shop: null, products: [], orders: [], wallets: [] });
+      const [openShops, myW, txns, myAll] = await Promise.all([S.store.listOpenShops(), S.store.getWallet(myWalletId()), S.store.listTxns(myWalletId()),
+        S.me.role === 'buyer' ? S.store.listMyOrders(myWalletId()) : []]);
+      Object.assign(S, { openShops, myW, txns, myAll, shop: null, products: [], orders: [], wallets: [] });
+      S.shopNames ||= {}; openShops.forEach(sh => { S.shopNames[sh.code] = sh.name; });
+      notifyChanges();
     } else {
-      const [shop, products, wallets, orders, txns, myW, topups, jobs] = await Promise.all([
+      const [shop, products, wallets, orders, txns, myW, topups, jobs, myAll] = await Promise.all([
         S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(), S.store.listJobs(),
+        S.me.role === 'buyer' ? S.store.listMyOrders(myWalletId()) : [],
       ]);
-      Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs });
+      Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs, myAll });
+      if (shop) { S.shopNames ||= {}; S.shopNames[shop.code] = shop.name; }
       prefetchHd(products); pruneHd(products);
       if (shop) {   // จำรูป/ชื่อร้านไว้แสดงในหน้าโหลดครั้งหน้า
         const sp = JSON.stringify({ logo: shop.logo || null, name: shop.name || '', role: S.me.role });
@@ -203,7 +208,12 @@ async function refresh() {
 /* ---------------- notifications ---------------- */
 let swReg = null;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r => (swReg = r)).catch(() => {});
-navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.nfcTab && TABS[S.me.role]?.some(t => t[0] === e.data.nfcTab)) { S.tab = e.data.nfcTab; render(); } });
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.nfcTab) goTo(e.data.nfcTab, e.data.nfcShop); });
+// ไปแท็บ (และร้าน) ที่แจ้งเตือนชี้ไป
+async function goTo(tab, shop) {
+  if (S.me.role === 'buyer' && shop && shop !== S.me.shop && !isMyShop(shop)) { await enterShop(shop, true); }
+  if (TABS[S.me.role]?.some(t => t[0] === tab)) { S.tab = tab; render(); }
+}
 const canNotify = () => 'Notification' in window;
 const notifyOn = () => canNotify() && Notification.permission === 'granted';
 async function askNotify() {
@@ -214,14 +224,14 @@ async function askNotify() {
   render();
 }
 // แจ้งเตือนเดียวกันทุกช่องทาง: เสียง + สั่น + ข้อความในแอป + แจ้งเตือนของระบบ (เมื่อไม่ได้ดูแอปอยู่)
-async function notify({ title, body, sound = 'bell', kind = 'good', tab, silent }) {
+async function notify({ title, body, sound = 'bell', kind = 'good', tab, silent, shop }) {
   if (!silent) {
     sfx[sound]?.();
     try { navigator.vibrate?.(sound === 'ching' ? [80, 60, 80] : [200, 80, 200]); } catch {}
     toast(body, kind);
   }
   if (!notifyOn() || (!silent && document.visibilityState === 'visible' && document.hasFocus())) return;
-  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/favicon.png', tag: 'nfc-' + (tab || 'x') + '-' + Date.now(), data: { tab }, vibrate: [200, 80, 200] };
+  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/favicon.png', tag: 'nfc-' + (tab || 'x') + '-' + Date.now(), data: { tab, shop }, vibrate: [200, 80, 200] };
   try { (swReg || await navigator.serviceWorker?.ready)?.showNotification(title, opts) ?? new Notification(title, opts); }
   catch { try { new Notification(title, opts); } catch {} }
 }
@@ -233,6 +243,19 @@ function notifyBanner() {
 }
 
 function notifyChanges() {
+  if (S.me.role === 'buyer') {   // คนซื้อ: ดูออเดอร์ของเราทุกร้าน ไม่ต้องอยู่ในร้านนั้นก็เตือน
+    const snapB = Object.fromEntries((S.myAll || []).map(o => [o.id, o.status]));
+    const w = S.seenMine;
+    if (w) {
+      const ch = st => (S.myAll || []).filter(o => o.status === st && w[o.id] !== st);
+      const at = o => o.shop !== S.me.shop ? ` ที่ ${S.shopNames?.[o.shop] || o.shop}` : '';
+      ch('served').forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id}${at(o)} มาแล้ว! กด “เรียกเก็บเงิน” ได้เลย`, tab: 'myorders', shop: o.shop }));
+      ch('paid').forEach(o => notify({ title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id}${at(o)} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders', shop: o.shop }));
+      ch('cancelled').filter(o => w[o.id]).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}${at(o)}`, sound: 'bad', kind: 'bad', tab: 'myorders', shop: o.shop }));
+    }
+    S.seenMine = snapB;
+  }
+  if (!inShop()) return;
   const snap = Object.fromEntries(S.orders.map(o => [o.id, o.status]));
   const was = S.seenOrders;
   if (was) {
@@ -241,11 +264,6 @@ function notifyChanges() {
       const fresh = changed('ordered').filter(o => !was[o.id]);
       changed('billing').forEach(o => notify({ title: '🧾 เรียกเก็บเงิน', body: `${o.buyer_name} เรียกเก็บเงิน ${fmt(o.total)} ฿`, sound: 'ching', tab: 'incoming' }));
       fresh.forEach(o => notify({ title: '🛎 ออเดอร์ใหม่!', body: `${o.buyer_name}: ${o.items.map(i => `${i.name}×${i.qty}`).join(', ')}`, tab: 'incoming' }));
-    } else {
-      const mine = o => o.buyer_id === myWalletId();
-      changed('paid').filter(mine).forEach(o => notify({ title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders' }));
-      changed('served').filter(mine).forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id} มาแล้ว! ทานให้อร่อยนะ`, tab: 'myorders' }));
-      changed('cancelled').filter(mine).filter(o => was[o.id]).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}`, sound: 'bad', kind: 'bad', tab: 'myorders' }));
     }
   }
   S.seenOrders = snap;
@@ -438,7 +456,7 @@ function prodCard(p, cart) {
 /* ================= BUYER ================= */
 function vShops() {
   const shops = S.openShops.filter(sh => !isMyShop(sh)).sort((a, b) => a.name.localeCompare(b.name, 'th'));
-  return `<h2>🏪 ร้านที่เปิดอยู่ตอนนี้</h2>
+  return `${otherOrdersBanner()}<h2>🏪 ร้านที่เปิดอยู่ตอนนี้</h2>
     <p class="muted">สวัสดี ${esc(S.me.name)} 👋 เลือกร้านที่อยากไปซื้อได้เลย · 👛 ${fmt(myWallet()?.balance)} ฿</p>
     ${shops.length ? `<div class="list">${shops.map(sh => `
       <button class="shopcard${isMyShop(sh) ? ' mine' : ''}" ${isMyShop(sh) ? 'data-act="own-shop"' : `data-shop="${esc(sh.code)}"`}>
@@ -447,6 +465,17 @@ function vShops() {
         ${isMyShop(sh) ? '<span class="minepill">🧑‍🍳 ร้านของคุณ</span>' : `<span class="openpill">🟢 เปิดอยู่${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)} น.</small>` : ''}</span>`}</button>`).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}`;
 }
+// ออเดอร์ของเราที่ร้านอื่นที่ยังไม่จ่าย (อาหารมาแล้ว/รอทำ) → ปุ่มไปร้านนั้น
+function otherOrdersBanner() {
+  const by = {};
+  (S.myAll || []).filter(o => UNPAID.includes(o.status) && o.shop !== S.me.shop).forEach(o => { (by[o.shop] ||= []).push(o); });
+  const rows = Object.entries(by).map(([code, os]) => {
+    const served = os.filter(o => o.status === 'served').length, total = os.reduce((s, o) => s + o.total, 0);
+    return `<button class="banner other-order ${served ? 'hot' : ''}" data-goorder="${esc(code)}"><span class="big-ico">${served ? '🍽' : '🍳'}</span>
+      <span class="grow"><b>🏪 ${esc(S.shopNames?.[code] || code)}</b><br><small>${served ? `อาหารมาแล้ว ${served} ออเดอร์ · กดไปเรียกเก็บเงิน` : 'กำลังทำอาหารให้อยู่'} · ${fmt(total)} ฿</small></span><span class="go">›</span></button>`;
+  });
+  return rows.join('');
+}
 function closedBanner() {
   return shopLive(S.shop) ? '' : `<div class="banner closed">🔒 ร้านนี้ปิดแล้ว สั่งซื้อไม่ได้ <button class="btn sm ghost" data-act="pick-shop">เลือกร้านอื่น</button></div>`;
 }
@@ -454,7 +483,7 @@ function vMenu() {
   const n = cartCount(S.cart);
   const groups = menuGroups();
   if ((S.catIdx || 0) >= groups.length) S.catIdx = 0;
-  return `${closedBanner()}${catChips(groups)}
+  return `${otherOrdersBanner()}${closedBanner()}${catChips(groups)}
     ${S.products.length ? (isWide()
         ? `<div class="pos"><div>${groupedMenu(groups)}</div><div class="ticket sidecart">${cartContent(true)}</div></div>`
         : groupedMenu(groups))
@@ -883,6 +912,8 @@ function historySheet() {
 
 /* ---------------- event delegation ---------------- */
 document.addEventListener('click', async e => {
+  const go = e.target.closest('[data-goorder]');
+  if (go) { e.preventDefault(); return goTo('myorders', go.dataset.goorder); }
   const z = e.target.closest('[data-zoom]');
   if (z) { e.preventDefault(); e.stopPropagation(); return openZoom(+z.dataset.zoom); }
   const t = e.target.closest('button'); if (!t) return;

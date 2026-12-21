@@ -601,3 +601,8 @@ details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14
 /* splash shows shop logo + name (v1.49) */
 .splash .logo.shopname { font-family: Kanit, sans-serif; font-weight: 700; letter-spacing: 0; font-size: 28px; line-height: 1.25; padding: 6px 18px; max-width: 86vw; color: var(--ink); text-shadow: none; }
 .splash img { object-fit: cover; }
+/* orders waiting in other shops (v1.50) */
+.banner.other-order { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; font: inherit; background: #fff; border-radius: 16px; padding: 10px 12px; margin-bottom: 10px; box-shadow: 0 3px 0 var(--sand); color: var(--ink); }
+.banner.other-order.hot { background: #fff4d6; box-shadow: 0 3px 0 #f0c75e; animation: nudge 1.6s ease-in-out infinite; }
+.banner.other-order .go { font-size: 26px; color: var(--muted); }
+@keyframes nudge { 50% { transform: translateY(-2px); } }
