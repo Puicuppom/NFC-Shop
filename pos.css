@@ -697,11 +697,25 @@ small, .muted small { font-size: var(--fs-sm); }
 .cartbar b { font-size: var(--fs-lg); }
 .cartbar .btn { padding: 12px 18px; }
 /* header fits on phones with the labelled shop button (v1.55) */
-@media (max-width: 480px) {
-  #btn-switch [data-r] { font-size: 0; }
-  #btn-switch [data-r]::after { font-size: 14px; font-weight: 700; }
-  #btn-switch [data-r="seller"]::after { content: 'ขาย'; }
-  #btn-switch [data-r="buyer"]::after { content: 'ซื้อ'; }
-  #wallet-chip { padding-left: 8px; padding-right: 8px; }
-}
+
 .shops-btn[hidden] { display: none !important; }
+
+/* ================= 2-row header (v1.56): big logo + name, roomy buttons ================= */
+.top { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px 12px; }
+.top .brand { flex: none; gap: 12px; }
+.top .brand img { width: 56px; height: 56px; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0,0,0,.2); }
+.top .brand b { display: none; }
+.top .brand small { font-size: 22px; font-weight: 700; line-height: 1.25; opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.top-actions .chip { height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 15px; font-weight: 600; }
+.top-actions .roleseg { margin-left: auto; height: 40px; align-items: center; }
+.top-actions .roleseg span { padding: 7px 14px; font-size: 15px; }
+@media (max-width: 380px) {
+  .top-actions .chip { padding: 0 10px; font-size: 14px; }
+  .top-actions .roleseg span { padding: 7px 10px; font-size: 14px; }
+}
+.top-actions { gap: 6px; }
+.top-actions .chip { padding: 0 12px; }
+.top-actions .roleseg span { padding: 7px 11px; }
+@media (max-width: 400px) { .top-actions .chip { padding: 0 10px; font-size: 14px; } .top-actions .roleseg span { padding: 7px 8px; font-size: 14px; } }
+.toast { top: calc(150px + env(safe-area-inset-top)); }
