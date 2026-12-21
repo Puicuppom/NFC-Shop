@@ -3,6 +3,11 @@ import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
+// ยอดย่อสำหรับหัวแอป: 9,999 → 9,999 · 12,345 → 12.3K · 1,234,567 → 1.23M
+const fmtShort = n => { n = Number(n || 0); const a = Math.abs(n);
+  if (a < 10000) return fmt(n);
+  if (a < 999500) return (n / 1e3).toFixed(a < 1e5 ? 1 : 0).replace(/\.0$/, '') + 'K';
+  return (n / 1e6).toFixed(a < 1e7 ? 2 : 1).replace(/\.?0+$/, '') + 'M'; };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const timeStr = iso => new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
 const dateStr = iso => new Date(iso).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) + ' ' + timeStr(iso);
@@ -317,7 +322,7 @@ function render() {
     setText($('#shop-name'), 'เลือกร้านที่เปิดอยู่');
     $('#logo-wrap').className = 'top-logo-wrap';
     setSrc($('#brand-logo'), 'assets/favicon.png');
-    setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
+    setText($('#wallet-bal'), fmtShort(myWallet()?.balance) + ' ฿');
     setHTML($('#tabs'), '');
     setHTML($('#main'), vShops());
     return;
@@ -329,7 +334,7 @@ function render() {
   setText($('#shop-name'), S.shop?.name || '');
   $('#logo-wrap').className = 'top-logo-wrap ' + (shopLive(S.shop) ? 'live' : 'off');
   setSrc($('#brand-logo'), S.shop?.logo || 'assets/favicon.png');
-  setText($('#wallet-bal'), fmt(myWallet()?.balance) + ' ฿');
+  setText($('#wallet-bal'), fmtShort(myWallet()?.balance) + ' ฿');
   const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
   const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
   const myActive = S.orders.filter(o => o.buyer_id === myWalletId() && UNPAID.includes(o.status));   // เฉพาะร้านนี้
