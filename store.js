@@ -249,8 +249,8 @@ class SupaStore {
     if (id && 'image_hd' in row) old = (await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle()).data?.image_hd || null;
     if (typeof row.image_hd === 'string' && row.image_hd.startsWith('data:')) row.image_hd = await this.uploadImage(row.image_hd);
     if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
-    if (old && old !== row.image_hd) this.removeImage(old);   // เปลี่ยน/เอารูปออก → ลบไฟล์เก่าทิ้ง
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
+    if (old && old !== row.image_hd) this.removeImage(old);   // เปลี่ยน/เอารูปออก → ลบไฟล์เก่าทิ้ง
   }
   async deleteProduct(id) {
     let old = null;

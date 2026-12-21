@@ -676,14 +676,22 @@ function syncForm() {
   e.name = $('#p-name').value; e.price = $('#p-price').value; e.category = $('#p-cat').value; e.available = $('#p-avail').checked;
 }
 async function saveProduct() {
+  if (S.savingProd) return;   // กันกดบันทึกซ้ำระหว่างอัปโหลดรูป (เคยทำให้เกิดเมนูซ้ำ)
   syncForm();
-  const e = S.editing;
+  const e = S.editing; if (!e) return;
   const price = Math.round(Number(e.price));
   if (!e.name.trim()) { shake($('#p-name')); return toast('ใส่ชื่อเมนูก่อนนะ'); }
   if (!(price >= 0) || e.price === '') { shake($('#p-price')); return toast('ใส่ราคาก่อนนะ'); }
   const row = { name: e.name.trim(), price, category: e.category.trim() || 'ทั่วไป', emoji: e.emoji, image: e.image, available: e.available };
   if ('image_hd' in e) row.image_hd = e.image_hd;
   if (e.id) row.id = e.id;
+  const btn = document.querySelector('[data-act="save-prod"]'), label = btn?.innerHTML;
+  S.savingProd = true;
+  if (btn) { btn.disabled = true; btn.innerHTML = row.image_hd?.startsWith?.('data:') ? '⏳ กำลังอัปโหลดรูป…' : '⏳ กำลังบันทึก…'; }
+  try { await saveProductRow(row); }
+  finally { S.savingProd = false; if (btn?.isConnected) { btn.disabled = false; btn.innerHTML = label; } }
+}
+async function saveProductRow(row) {
   try { await S.store.upsertProduct(row); closeSheet(); toast('บันทึกเมนูแล้ว ✅', 'good'); await refresh(); }
   catch (err) {
     if (String(err?.message || err).includes('image_hd')) {   // ยังไม่ได้รัน SQL อัปเดต 15 → บันทึกแบบรูปปกติไปก่อน
