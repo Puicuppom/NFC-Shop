@@ -245,11 +245,23 @@ class SupaStore {
   async upsertProduct(p) {
     const { id, created_at, ...row } = p;   // id is GENERATED ALWAYS – never send it in an update
     row.shop = this.shop;
+    let old = null;
+    if (id && 'image_hd' in row) old = (await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle()).data?.image_hd || null;
     if (typeof row.image_hd === 'string' && row.image_hd.startsWith('data:')) row.image_hd = await this.uploadImage(row.image_hd);
     if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
+    if (old && old !== row.image_hd) this.removeImage(old);   // เปลี่ยน/เอารูปออก → ลบไฟล์เก่าทิ้ง
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
   }
-  async deleteProduct(id) { this.ok(await this.sb.from('nfc_products').delete().eq('id', id)); }
+  async deleteProduct(id) {
+    let old = null;
+    if (!this.noHd) old = (await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle()).data?.image_hd || null;
+    this.ok(await this.sb.from('nfc_products').delete().eq('id', id));
+    if (old) this.removeImage(old);   // ลบเมนู → ลบไฟล์รูปด้วย
+  }
+  removeImage(url) {
+    const m = String(url).split('/object/public/nfc-images/')[1];
+    if (m) this.sb.storage.from('nfc-images').remove([decodeURIComponent(m.split('?')[0])]).catch(() => {});
+  }
   // รูปละเอียดเก็บเป็นไฟล์ใน Supabase Storage (bucket nfc-images) แล้วเก็บแค่ลิงก์ไว้ในตาราง
   async uploadImage(dataUrl) {
     const blob = await (await fetch(dataUrl)).blob();

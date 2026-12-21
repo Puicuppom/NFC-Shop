@@ -187,7 +187,7 @@ async function refresh() {
         S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(), S.store.listJobs(),
       ]);
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs });
-      prefetchHd(products);
+      prefetchHd(products); pruneHd(products);
       if (S.me.role === 'seller') S.personalW = await S.store.getWallet(buyerWalletId(deviceId));
       notifyChanges();
     }
@@ -1130,6 +1130,20 @@ function loadHd(url, urgent) {
   return e.promise;
 }
 const hdSrc = url => HD.get(url)?.src || url;
+// ลบรูปในเครื่องที่ร้านนี้ไม่ได้ใช้แล้ว (เปลี่ยนรูป/ลบเมนู)
+let pruneAt = 0;
+async function pruneHd(list) {
+  if (!('caches' in window) || !S.me.shop || Date.now() - pruneAt < 60000) return;
+  pruneAt = Date.now();
+  try {
+    const keep = new Set((list || []).map(p => p.image_hd).filter(Boolean));
+    const c = await caches.open(HD_CACHE), tag = `/nfc-images/${S.me.shop}/`;
+    for (const req of await c.keys()) if (req.url.includes(tag) && !keep.has(req.url)) {
+      await c.delete(req);
+      const e = HD.get(req.url); if (e?.src?.startsWith('blob:')) URL.revokeObjectURL(e.src); HD.delete(req.url);
+    }
+  } catch {}
+}
 let hdQ = [];
 function prefetchHd(list) {
   hdQ = (list || []).filter(p => p.image_hd && p.available !== false && !HD.has(p.image_hd)).map(p => p.image_hd);
