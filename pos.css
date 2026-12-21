@@ -750,3 +750,18 @@ header.top .wallet-chip b { font-variant-numeric: tabular-nums; white-space: now
   header.top .top-actions { gap: 5px; }
 }
 @media (max-width: 380px) { header.top .roleseg span { font-size: 0; } header.top .roleseg span::after { font-size: 13px; font-weight: 700; } header.top .roleseg [data-r=seller]::after { content: 'ขาย'; } header.top .roleseg [data-r=buyer]::after { content: 'ซื้อ'; } }
+
+/* v1.57.4: equal ขาย/ซื้อ without icons · เลือกร้าน button right beside it */
+header.top .roleseg { display: inline-grid; grid-template-columns: 1fr 1fr; }
+header.top .roleseg span, header.top .roleseg span::after { font-size: 14px !important; }
+header.top .roleseg span { min-width: 48px; text-align: center; padding: 4px 8px !important; }
+header.top .roleseg span::after { content: none !important; }
+header.top .shops-btn { margin-left: auto; font-size: 14px !important; padding: 0 11px !important; }
+header.top .shops-btn:not([hidden]) + .roleseg { margin-left: 0; }
+@media (max-width: 380px) {
+  .top-logo-wrap { width: 52px !important; height: 52px !important; }
+  header.top { column-gap: 10px; padding-left: 10px; padding-right: 10px; }
+  header.top .wallet-chip .purse { display: none; }
+  header.top .shops-btn { padding: 0 9px !important; font-size: 13px !important; }
+  header.top .roleseg span { min-width: 40px; padding: 4px 6px !important; font-size: 13px !important; }
+}

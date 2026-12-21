@@ -216,7 +216,8 @@ async function refresh() {
       notifyChanges();
     }
     render();
-  } catch (e) { console.error(e); toast(errMsg(e), 'bad'); }
+    S.loadErr = null;
+  } catch (e) { console.error(e); S.loadErr = errMsg(e); toast(errMsg(e), 'bad'); if (!S.shop && inShop()) render(); }
   refreshing = false;
   if (again) { again = false; refresh(); }
 }
@@ -321,7 +322,10 @@ function render() {
     setHTML($('#main'), vShops());
     return;
   }
-  if (!S.shop) { setHTML($('#main'), skeleton()); return; }   // ยังโหลดร้านไม่เสร็จ → โครงการ์ดสีเทา
+  if (!S.shop) {   // ยังโหลดร้านไม่เสร็จ → โครงการ์ดสีเทา · ถ้าโหลดไม่ได้ → บอกและให้ลองใหม่
+    setHTML($('#main'), S.loadErr ? `<div class="empty"><div class="big">📡</div>โหลดข้อมูลร้านไม่สำเร็จ<br><small>${esc(S.loadErr)}</small><br><button class="btn sm" data-act="retry">ลองใหม่</button></div>` : skeleton());
+    return;
+  }   // ยังโหลดร้านไม่เสร็จ → โครงการ์ดสีเทา
   setText($('#shop-name'), S.shop?.name || '');
   $('#logo-wrap').className = 'top-logo-wrap ' + (shopLive(S.shop) ? 'live' : 'off');
   setSrc($('#brand-logo'), S.shop?.logo || 'assets/favicon.png');
@@ -1034,6 +1038,7 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (await ask('ปิดร้านตอนนี้?<br><small>คนซื้อจะสั่งเพิ่มไม่ได้</small>', { ok: 'ปิดร้าน', danger: true })) return setShopOpen(false); return;
     case 'own-shop': sfx.bad(); return toast('นี่คือร้านของคุณเอง ซื้อเองไม่ได้นะ 🙅 สลับเป็น “ขาย” เพื่อจัดการร้าน', 'bad');
     case 'pick-shop': return $('#btn-shops').click();
+    case 'retry': S.loadErr = null; render(); return refresh();
     case 'go-menu': S.tab = 'menu'; return render();
     case 'my-shop': return document.querySelector('#btn-switch [data-r="seller"]')?.click();
     case 'open-cart': return cartSheet();
@@ -1169,9 +1174,16 @@ async function afterAuth() {
   if (S.me.name) { S.me.role = 'seller'; S.me.shop = mySellerShop(); saveMe(); }
   if (S.me.name && S.me.role) {   // ไม่ใช่ครั้งแรก: ข้ามหน้าเริ่มต้น เข้าแอปเลย
     show('v-splash');
-    try { await enter(); return; } catch (e) { console.warn('enter', e); toast(errMsg(e), 'bad'); }
+    const dog = setTimeout(() => splashStuck('เน็ตช้าหรือเชื่อมต่อไม่ได้'), 12000);   // กันค้างที่หน้าโหลด
+    try { await enter(); clearTimeout(dog); return; }
+    catch (e) { clearTimeout(dog); console.warn('enter', e); splashStuck(errMsg(e)); return; }
   }
   show('v-login');   // ครั้งแรก: ตั้งชื่อ รูป แล้วเลือกเปิดร้าน/เป็นคนซื้อ
+}
+function splashStuck(msg) {
+  if (!$('#v-splash').classList.contains('on')) return;
+  $('#splash-msg').innerHTML = `${esc(msg)}<br><button class="btn sm" style="margin-top:8px" onclick="location.reload()">ลองใหม่</button>`;
+  $('.splash .dots')?.remove();
 }
 async function boot() {
   S.store = await createStore();

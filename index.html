@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
   <link rel="manifest" href="manifest.json" />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="pos.css?v=1.57.3" />
+  <link rel="stylesheet" href="pos.css?v=1.57.4" />
 </head>
 <body>
   <!-- ===== AUTH (Supabase email + password, same account as PuiJod) ===== -->
@@ -66,9 +66,9 @@
         <div class="brand"><b>NFC</b><small id="shop-name">ร้าน</small></div>
       </div>
       <div class="top-actions">
-        <button class="chip wallet-chip" id="wallet-chip">👛 <b id="wallet-bal">0</b></button>
-        <button class="chip shops-btn" id="btn-shops" title="เปลี่ยนร้าน" aria-label="เปลี่ยนร้าน" hidden>🏪<span class="lbl"> เปลี่ยนร้าน</span></button>
-        <button class="roleseg" id="btn-switch" title="สลับคนขาย / คนซื้อ" aria-label="สลับคนขาย / คนซื้อ"><span data-r="seller">🧑‍🍳 ขาย</span><span data-r="buyer">🧒 ซื้อ</span></button>
+        <button class="chip wallet-chip" id="wallet-chip"><span class="purse">👛</span> <b id="wallet-bal">0</b></button>
+        <button class="chip shops-btn" id="btn-shops" title="เลือกร้าน" aria-label="เลือกร้าน" hidden>เลือกร้าน</button>
+        <button class="roleseg" id="btn-switch" title="สลับคนขาย / คนซื้อ" aria-label="สลับคนขาย / คนซื้อ"><span data-r="seller">ขาย</span><span data-r="buyer">ซื้อ</span></button>
       </div>
     </header>
     <main id="main"></main>
@@ -95,6 +95,6 @@
 
   <script src="version.js"></script>
   <script src="config.js"></script>
-  <script type="module" src="pos.js?v=1.57.3"></script>
+  <script type="module" src="pos.js?v=1.57.4"></script>
 </body>
 </html>
