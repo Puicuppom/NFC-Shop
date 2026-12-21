@@ -128,7 +128,7 @@ async function enter() {
   }
   S.cart = {}; S.seenOrders = null; S.seenTopups = null;
   document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === S.me.role));
-  $('#v-login').classList.remove('on'); $('#v-app').classList.add('on');
+  show('v-app');   // ปิดหน้าโหลด/หน้าเริ่มต้นทั้งหมด แล้วเปิดแอป
   clearInterval(heartbeatT);
   heartbeatT = setInterval(() => {
     const mine = mySellerShop();
