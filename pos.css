@@ -578,3 +578,6 @@ details.mgr.dragging > summary { outline: 3px solid var(--ink); box-shadow: 0 14
 #zoom-img { transition: opacity .2s; }
 .zoom-spin { position: absolute; width: 44px; height: 44px; border-radius: 50%; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; animation: zspin .8s linear infinite; }
 @keyframes zspin { to { transform: rotate(360deg); } }
+/* clear cleanup button (v1.46.1) */
+.btn.danger-out { background: #fff; color: var(--red-d, #b3141b); border: 2px solid var(--red); box-shadow: 0 3px 0 var(--red); }
+.btn.block { display: block; width: 100%; margin: 4px 0 14px; }

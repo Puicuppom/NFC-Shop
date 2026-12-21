@@ -821,7 +821,7 @@ function shopInfoSheet() {
       ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
     <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
     <p class="muted" style="font-size:13px;margin-top:-4px">รหัสร้าน <b>${esc(S.me.shop)}</b></p>
-    ${S.store.cleanupImages ? '<p style="margin:-4px 0 10px"><button class="linkbtn" data-act="clean-imgs">🧹 ลบไฟล์รูปที่ไม่ได้ใช้แล้ว</button></p>' : ''}
+    ${S.store.cleanupImages ? '<button class="btn danger-out block" data-act="clean-imgs">🧹 ลบไฟล์รูปที่ไม่ได้ใช้แล้ว</button>' : ''}
     <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="save-shopinfo">💾 บันทึก</button></div>`);
 }
 function hoursSheet() {
@@ -946,8 +946,12 @@ document.addEventListener('click', async e => {
     case 'clean-imgs': {
       toast('กำลังตรวจไฟล์รูป…');
       try {
-        const n = await S.store.cleanupImages(S.products.map(p => p.image_hd).filter(Boolean));
-        toast(n ? `🧹 ลบไฟล์รูปที่ไม่ใช้แล้ว ${n} ไฟล์` : 'ไม่มีไฟล์รูปที่ไม่ได้ใช้ ✨', 'good');
+        const keep = S.products.map(p => p.image_hd).filter(Boolean);
+        const cnt = await S.store.cleanupImages(keep, true);
+        if (!cnt) return toast('ไม่มีไฟล์รูปที่ไม่ได้ใช้ ✨', 'good');
+        if (!confirm(`พบไฟล์รูปที่ไม่มีเมนูไหนใช้ ${cnt} ไฟล์\nลบทิ้งถาวรเลยไหม? (รูปเมนูที่ใช้อยู่ไม่หาย)`)) return;
+        const n = await S.store.cleanupImages(keep);
+        sfx.ching(); toast(`🧹 ลบไฟล์รูปที่ไม่ใช้แล้ว ${n} ไฟล์`, 'good');
       } catch (err) { toast(/row-level|policy|permission|not found/i.test(String(err.message)) ? 'ต้องรัน SQL อัปเดต 17 ก่อน' : errMsg(err), 'bad'); }
       return;
     }
