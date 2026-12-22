@@ -212,6 +212,32 @@ async function picPut(kind, id, h, json) {
   } catch {}
 }
 
+// ---------- จำกัดเวลาคำขอ: เน็ตสะดุดแล้วเงียบไป → ตัดทิ้ง ลองใหม่เองหนึ่งครั้ง แล้วค่อยแจ้งว่าไม่สำเร็จ ----------
+export const NET_TIMEOUT_MS = 10000;
+const PIC_TIMEOUT_MS = 45000;   // ชุดรูปใหญ่กว่า ให้เวลามากกว่า
+// ลองซ้ำเฉพาะคำขอที่ทำซ้ำแล้วผลเหมือนเดิม (สั่งซื้อ/รับเงิน/ส่งงาน ไม่ลองซ้ำ กันรายการซ้ำ)
+const SAFE_POST = /\/rpc\/nfc_(ensure_wallet|claim_daily|set_avatar|claim_account)$|\/rest\/v1\/nfc_wallets$/;
+export async function netFetch(input, init = {}) {
+  const url = new URL(typeof input === 'string' ? input : input.url || input), method = (init.method || 'GET').toUpperCase();
+  const rest = url.pathname.startsWith('/rest/'), refreshTok = url.searchParams.get('grant_type') === 'refresh_token';
+  const safe = rest && (method === 'GET' || (method === 'POST' && SAFE_POST.test(url.pathname)) || (method === 'PATCH' && url.pathname.endsWith('/nfc_shops')));
+  if (!safe && !refreshTok) return fetch(input, init);
+  const isPic = method === 'GET' && /^(id,image|id,avatar|code,logo,owner_avatar)$/.test(url.searchParams.get('select') || '');
+  const ms = isPic ? PIC_TIMEOUT_MS : NET_TIMEOUT_MS + (init.body?.length || 0) / 5;   // ส่งรูปขึ้น → เผื่อเวลาตามขนาด
+  for (let left = refreshTok ? 0 : 1; ; left--) {
+    const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+    const stop = () => ac.abort(); init.signal?.addEventListener('abort', stop);
+    try {
+      const res = await fetch(input, { ...init, signal: ac.signal });
+      const body = await res.arrayBuffer();   // อ่านให้จบในเวลาที่กำหนดด้วย (เน็ตอาจหยุดกลางทาง)
+      return new Response([101, 204, 205, 304].includes(res.status) ? null : body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    } catch (e) {
+      if (!ac.signal.aborted || init.signal?.aborted) throw e;
+      if (left <= 0) throw Object.assign(new Error('NET_TIMEOUT'), { name: 'AbortError' });   // AbortError = ไลบรารีไม่ลองซ้ำอีกชั้น
+    } finally { clearTimeout(t); init.signal?.removeEventListener('abort', stop); }
+  }
+}
+
 class SupaStore {
   constructor(sb) {
     this.mode = 'cloud'; this.sb = sb; this.shop = null;
@@ -235,37 +261,46 @@ class SupaStore {
   }
   invalidate(table) { if (table === 'nfc_products') this.salt.p++; }
   hashOf(kind, row, col) { return row[col] || `t${Math.floor(Date.now() / this.TTL)}.${this.salt[kind]}`; }
-  // items: [{ id, h }] → เติม this.mem[kind] ให้ครบ (จากหน่วยความจำ → เครื่อง → เน็ต ตามลำดับ)
+  // items: [{ id, h }] → เติม this.mem[kind] จากในเครื่องทันที ส่วนที่ต้องโหลดจากเน็ตโหลดเบื้องหลัง
+  // (ไม่ให้หน้าจอรอรูป) เสร็จทีละชุดแล้วเรียก onPics ให้หน้าจอเติมรูป
   async pics(kind, items, fetchMany) {
-    const mem = this.mem[kind], miss = [], wait = [];
+    const mem = this.mem[kind], miss = [];
     await Promise.all(items.map(async ({ id, h }) => {
       const m = mem.get(id); if (m && m.h === h) return;
-      const k = kind + id + h; if (this.fly.has(k)) { wait.push(this.fly.get(k)); return; }
+      const k = kind + id + h; if (this.fly.has(k)) return;
       const v = h.startsWith('t') ? undefined : await picGet(kind, id, h);
       if (v !== undefined) { try { mem.set(id, { h, v: JSON.parse(v) }); return; } catch {} }
-      miss.push({ id, h });
+      if (!this.fly.has(k)) { this.fly.set(k, 1); miss.push({ id, h, k }); }
     }));
-    if (miss.length) {
-      const p = fetchMany(miss.map(x => x.id)).then(got => got.forEach(({ id, h, v }) => {
-        const hh = h || miss.find(x => x.id === id)?.h; mem.set(id, { h: hh, v });
-        if (hh && !hh.startsWith('t')) picPut(kind, id, hh, JSON.stringify(v));
-      }));
-      miss.forEach(x => this.fly.set(kind + x.id + x.h, p));
-      p.finally(() => miss.forEach(x => this.fly.delete(kind + x.id + x.h))).catch(() => {});
-      wait.push(p);
-    }
-    await Promise.all(wait);
+    const groups = []; for (let i = 0; i < miss.length; i += 6) groups.push(miss.slice(i, i + 6));
+    const work = async () => {
+      for (let g; (g = groups.shift());) {
+        try {
+          const got = await fetchMany(g.map(x => x.id));
+          got.forEach(({ id, v }) => {
+            const h = g.find(x => x.id === id)?.h; mem.set(id, { h, v });
+            if (h && !h.startsWith('t')) picPut(kind, id, h, JSON.stringify(v));
+          });
+          this.onPics?.(kind, got.map(x => x.id));
+        } catch (e) { console.warn('pics', kind, e); }   // รอบรีเฟรชหน้าจะลองใหม่เอง
+        finally { g.forEach(x => this.fly.delete(x.k)); }
+      }
+    };
+    work(); work();   // โหลดพร้อมกันไม่เกิน 2 ชุด
   }
   async logos(shops) {
     await this.pics('s', shops.map(sh => ({ id: sh.code, h: this.hashOf('s', sh, 'logo_hash') })), async codes =>
       (this.ok(await this.sb.from('nfc_shops').select('code,logo,owner_avatar').in('code', codes)) || [])
         .map(x => ({ id: x.code, v: { logo: x.logo, owner_avatar: x.owner_avatar } })));
   }
-  withLogo(sh) { const l = this.mem.s.get(sh.code)?.v; return l ? { ...sh, logo: l.logo, owner_avatar: l.owner_avatar } : sh; }
+  withLogo(sh) { const l = this.mem.s.get(sh.code)?.v; return l ? { ...sh, logo: l.logo, owner_avatar: l.owner_avatar, picWait: false } : 'logo' in sh ? sh : { ...sh, picWait: true }; }
   async avatars(ws) {
     await this.pics('w', ws.map(w => ({ id: w.id, h: this.hashOf('w', w, 'avatar_hash') })), async ids =>
       (this.ok(await this.sb.from('nfc_wallets').select('id,avatar').in('id', ids)) || []).map(x => ({ id: x.id, v: x.avatar })));
   }
+  withPic(p) { const m = this.mem.p.get(p.id); return m ? { ...p, image: m.v, picWait: false } : 'image' in p ? p : { ...p, image: null, picWait: true }; }
+  // รูปที่เพิ่งเปลี่ยนจากเครื่องนี้: ใช้รูปใหม่ไปก่อน แล้วรอบหน้าค่อยเทียบ hash
+  keepPic(kind, id, v) { this.mem[kind].set(id, { h: null, v }); }
   withAv(w) { return w ? { ...w, avatar: this.mem.w.get(w.id)?.v ?? w.avatar ?? null } : w; }
   async session() { return (await this.sb.auth.getSession()).data.session; }
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
@@ -282,7 +317,7 @@ class SupaStore {
       .or(`sched_on.eq.true,and(is_open.eq.true,last_seen.gt.${since})`).order('last_seen', { ascending: false, nullsFirst: false });
     if (res.error && /logo_hash/.test(res.error.message)) { this.light.nfc_shops = 1; res = await this.sb.from('nfc_shops').select('code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close')
       .or(`sched_on.eq.true,and(is_open.eq.true,last_seen.gt.${since})`).order('last_seen', { ascending: false, nullsFirst: false }); }
-    if (res.error) res = await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since);   // ยังไม่ได้รัน SQL อัปเดต 12
+    if (res.error && /column|does not exist|schema cache/i.test(res.error.message)) res = await this.sb.from('nfc_shops').select('*').eq('is_open', true).gt('last_seen', since);   // ยังไม่ได้รัน SQL อัปเดต 12
     const shops = this.ok(res).filter(isLive);
     if (!shops.length) return [];
     const [prods] = await Promise.all([
@@ -291,24 +326,27 @@ class SupaStore {
     ]);
     return shops.map(s => ({ ...this.withLogo(s), menu_count: prods.filter(p => p.shop === s.code).length }));
   }
-  async claimShop({ code, name, ownerName, ownerDevice, ownerAvatar = null }) {
+  async claimShop({ code, name, ownerName, ownerDevice, ownerAvatar = null, sendAvatar = true }) {
     const sb = this.sb;
-    let shop = this.ok(await sb.from('nfc_shops').select('*').eq('code', code).maybeSingle());
+    const shop = this.ok(await sb.from('nfc_shops').select('code').eq('code', code).maybeSingle());
     if (!shop) {
       this.ok(await sb.from('nfc_shops').insert({ code, name, owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar }));
     } else {
-      this.ok(await sb.from('nfc_shops').update({ owner_name: ownerName, owner_device: ownerDevice, owner_avatar: ownerAvatar }).eq('code', code));
+      this.ok(await sb.from('nfc_shops').update({ owner_name: ownerName, owner_device: ownerDevice, ...(sendAvatar ? { owner_avatar: ownerAvatar } : {}) }).eq('code', code));
     }
     await sb.from('nfc_wallets').upsert({ id: shopWalletId(code), shop: code, name: 'ลิ้นชักร้าน', role: 'shop', balance: 0 }, { onConflict: 'id', ignoreDuplicates: true });
-    return this.ok(await sb.from('nfc_shops').select('*').eq('code', code).single());
   }
   async getShop() {
     const sh = await this.sel('nfc_shops', ['code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close,logo_hash', 'code,name,owner_name,owner_device,is_open,last_seen,created_at,sched_on,sched_open,sched_close'], q => q.eq('code', this.shop).maybeSingle());
     if (!sh || 'logo' in sh) return sh;
     await this.logos([sh]); return this.withLogo(sh);
   }
-  async getShopsInfo(codes) { return this.ok(await this.sb.from('nfc_shops').select('code,name,logo').in('code', codes)) || []; }
-  async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); if ('logo' in patch || 'owner_avatar' in patch) this.mem.s.delete(this.shop); }
+  async getShopsInfo(codes) {
+    const rows = await this.sel('nfc_shops', ['code,name,logo_hash', 'code,name'], q => q.in('code', codes)) || [];
+    if (rows.length && !('logo' in rows[0])) await this.logos(rows);
+    return rows.map(sh => this.withLogo(sh));
+  }
+  async updateShop(patch) { this.ok(await this.sb.from('nfc_shops').update(patch).eq('code', this.shop)); const m = this.mem.s.get(this.shop)?.v; if (m && ('logo' in patch || 'owner_avatar' in patch)) this.keepPic('s', this.shop, { logo: 'logo' in patch ? patch.logo : m.logo, owner_avatar: 'owner_avatar' in patch ? patch.owner_avatar : m.owner_avatar }); }
   async setOpen(open) { await this.updateShop({ is_open: open, last_seen: nowIso() }); }
   async heartbeat(code = this.shop) { if (code) await this.sb.from('nfc_shops').update({ last_seen: nowIso() }).eq('code', code); }
 
@@ -320,7 +358,7 @@ class SupaStore {
       await this.pics('p', rows.map(p => ({ id: p.id, h: this.hashOf('p', p, 'img_hash') })), async ids =>
         (this.ok(await this.sb.from('nfc_products').select('id,image').in('id', ids)) || []).map(x => ({ id: x.id, v: x.image })));
     this.noHd = !rows.length || !('image_hd' in rows[0]);
-    return rows.map(p => ({ ...p, image: 'image' in p ? p.image : (this.mem.p.get(p.id)?.v ?? null), image_hd: p.image_hd?.startsWith?.('data:') ? null : (p.image_hd ?? null) }));
+    return rows.map(p => ({ ...this.withPic(p), image_hd: p.image_hd?.startsWith?.('data:') ? null : (p.image_hd ?? null) }));
   }
   async getProductHd(id) { const { data, error } = await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle(); return error ? null : data?.image_hd || null; }
   async upsertProduct(p) {
@@ -330,7 +368,7 @@ class SupaStore {
     if (id && 'image_hd' in row) old = (await this.sb.from('nfc_products').select('image_hd').eq('id', id).maybeSingle()).data?.image_hd || null;
     if (typeof row.image_hd === 'string' && row.image_hd.startsWith('data:')) row.image_hd = await this.uploadImage(row.image_hd);
     this.salt.p++;
-    if (id) this.ok(await this.sb.from('nfc_products').update(row).eq('id', id));
+    if (id) { this.ok(await this.sb.from('nfc_products').update(row).eq('id', id)); if ('image' in row) this.keepPic('p', id, row.image); }
     else { row.sort = 999; this.ok(await this.sb.from('nfc_products').insert(row)); }
     if (old && old !== row.image_hd) this.removeImage(old);   // เปลี่ยน/เอารูปออก → ลบไฟล์เก่าทิ้ง
   }
@@ -380,7 +418,7 @@ class SupaStore {
     if (w && !('avatar' in w)) await this.avatars([w]);
     return this.withAv(w);
   }
-  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); this.mem.w.delete(id); }
+  async setAvatar(id, avatar) { this.ok(await this.sb.rpc('nfc_set_avatar', { p_id: id, p_avatar: avatar })); this.keepPic('w', id, avatar); }
   async topup(walletId, amount, note = 'เติมเงิน') { this.ok(await this.sb.rpc('nfc_topup', { p_wallet: walletId, p_amount: amount, p_note: note })); }
   async placeOrder({ buyerId, buyerName, items, total }) {
     return this.ok(await this.sb.rpc('nfc_place_order', {
@@ -427,7 +465,7 @@ export async function createStore() {
   if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && !cfg.SUPABASE_URL.includes('YOUR_')) {
     try {
       const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
-      return new SupaStore(createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY));
+      return new SupaStore(createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { global: { fetch: netFetch } }));
     } catch (e) { console.warn('Supabase unavailable, using local mode', e); }
   }
   return new LocalStore();

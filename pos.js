@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday, isLive } from './store.js';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.61.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -44,7 +44,7 @@ const inShop = () => S.me.role === 'seller' || !!S.me.shop;
 const product = id => S.products.find(p => p.id === id);
 const cartTotal = cart => Object.entries(cart).reduce((s, [id, q]) => s + (product(+id)?.price || 0) * q, 0);
 const cartCount = cart => Object.values(cart).reduce((a, b) => a + b, 0);
-const pic = (p, cls = '') => p?.image ? `<img src="${p.image}" alt="" class="${cls}">` : esc(p?.emoji || '🍽️');
+const pic = p => p?.image ? `<img src="${p.image}" alt=""${p.id ? ` data-pi="${p.id}"` : ''}>` : p?.picWait ? `<span class="picwait" data-pi="${p.id}"></span>` : esc(p?.emoji || '🍽️');
 
 /* ---------------- ui helpers ---------------- */
 let toastT;
@@ -87,6 +87,7 @@ const sfx = {
 };
 function errMsg(e) {
   const m = String(e?.message || e);
+  if (/NET_TIMEOUT|Failed to fetch|Load failed|NetworkError/i.test(m)) return 'เน็ตช้าหรือหลุด ลองใหม่อีกครั้งนะ 📶';
   if (m.includes('NOT_ENOUGH')) return 'เงินใน Wallet ไม่พอ 😢';
   if (m.includes('NO_WALLET')) return 'ไม่พบ Wallet';
   if (m.includes('SHOP_CLOSED')) return 'ร้านปิดแล้ว สั่งไม่ได้ 🔒';
@@ -130,7 +131,7 @@ $('#btn-switch').onclick = async ev => {
   finally { S.switching = false; S.switchCool = Date.now() + 1200; btn.disabled = false; btn.classList.remove('busy'); }
 };
 const openProfile = () => { $('#v-app').classList.remove('on'); $('#v-login').classList.add('on'); };
-$('#btn-shops').onclick = () => { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; refresh(); };
+$('#btn-shops').onclick = () => { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; S.shop = null; S.loadErr = null; $('#main').scrollTop = 0; render(); refresh(); };
 
 let heartbeatT;
 async function enter() {
@@ -138,8 +139,10 @@ async function enter() {
   if (!S.subscribed) { S.subscribed = true; S.store.subscribe(() => refresh()); }
   if (S.me.role === 'seller') {
     S.store.setShop(S.me.shop);
-    await S.store.claimShop({ code: S.me.shop, name: `ร้าน NFC ของ${S.me.name}`, ownerName: S.me.name, ownerDevice: deviceId, ownerAvatar: S.me.avatar || null });
-    await S.store.ensureWallet({ id: myWalletId(), name: 'ลิ้นชักร้าน', role: 'shop' });
+    await S.store.claimShop({ code: S.me.shop, name: `ร้าน NFC ของ${S.me.name}`, ownerName: S.me.name, ownerDevice: deviceId, ownerAvatar: S.me.avatar || null, sendAvatar: avatarChanged() });
+    markAvatar();
+    clearShop();
+    S.myW = await S.store.ensureWallet({ id: myWalletId(), name: 'ลิ้นชักร้าน', role: 'shop' });
     S.tab = 'incoming';
   } else {
     await enterShop(null, true);   // คนซื้อเริ่มที่หน้าเลือกร้านเสมอ
@@ -147,6 +150,7 @@ async function enter() {
   S.cart = {}; S.seenOrders = null; S.seenTopups = null;
   document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === S.me.role));
   show('v-app');   // ปิดหน้าโหลด/หน้าเริ่มต้นทั้งหมด แล้วเปิดแอป
+  render();
   clearInterval(heartbeatT);
   heartbeatT = setInterval(() => {
     const mine = mySellerShop();
@@ -155,25 +159,40 @@ async function enter() {
   await refresh();
   showMode();
 }
+// ล้างข้อมูลร้านเดิม → หน้าจอขึ้นโครงของร้านใหม่ทันที ไม่มีเมนูร้านเก่าค้าง
+function clearShop() { Object.assign(S, { shop: null, products: [], orders: [], wallets: [], topups: [], jobs: [], loadErr: null }); }
 async function enterShop(code, silent) {
   if (code && code === mySellerShop()) { if (!silent) { sfx.bad(); toast('ซื้อของร้านตัวเองไม่ได้นะ 🙅 เลือกร้านอื่น', 'bad'); } code = null; }
   S.me.shop = code || null; saveMe();
   S.store.setShop(S.me.shop);
-  await S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' });
-  await claimDaily();
-  if (S.me.avatar !== undefined) await S.store.setAvatar(myWalletId(), S.me.avatar || null).catch(() => {});
-  S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.catIdx = 0; S.cart = {}; S.seenOrders = null; S.seenTopups = null; S.seenTopups = null;
-  if (!silent) { $('#main').scrollTop = 0; await refresh(); }
+  clearShop();
+  S.tab = 'menu'; S.cat = 'ทั้งหมด'; S.catIdx = 0; S.cart = {}; S.seenOrders = null; S.seenTopups = null;
+  const wallet = S.store.ensureWallet({ id: myWalletId(), name: S.me.name, role: 'buyer' }).then(async w => {
+    if (w && S.me.role === 'buyer') S.myW = w;
+    const got = await claimDaily();
+    if (got && code) refresh();
+  });
+  if (avatarChanged()) wallet.then(() => S.store.setAvatar(myWalletId(), S.me.avatar || null)).then(markAvatar).catch(() => {});   // ส่งรูปเฉพาะตอนเปลี่ยน
+  if (!code) await wallet;   // เพิ่งเข้าแอป: ต้องมี Wallet ก่อน · เข้าร้าน: มีแล้ว ทำไปพร้อมกับโหลดร้านได้เลย
+  else wallet.catch(e => console.warn('wallet', e));
+  if (!silent) { $('#main').scrollTop = 0; render(); await refresh(); }
 }
+// จำว่ารูปโปรไฟล์นี้ส่งขึ้นไปแล้วหรือยัง (แยกตามกระเป๋า/ร้าน) จะได้ไม่ส่งซ้ำทุกครั้งที่เข้าร้าน
+const avatarKey = () => { const a = S.me.avatar || ''; let h = 0; for (let i = 0; i < a.length; i++) h = (h * 31 + a.charCodeAt(i)) | 0; return a.length + '.' + h; };
+const avatarSent = () => { try { return JSON.parse(localStorage.getItem('nfc_av_sent') || '{}'); } catch { return {}; } };
+const avatarChanged = () => S.me.avatar !== undefined && avatarSent()[myWalletId()] !== avatarKey();
+const markAvatar = () => { if (S.me.avatar !== undefined) try { localStorage.setItem('nfc_av_sent', JSON.stringify({ ...avatarSent(), [myWalletId()]: avatarKey() })); } catch {} };
 async function syncAvatar() {
   if (S.me.role === 'seller') await S.store.updateShop({ owner_avatar: S.me.avatar || null });
   else await S.store.setAvatar(myWalletId(), S.me.avatar || null);
+  markAvatar();
   await refresh();
 }
 async function claimDaily() {
   try {
     const got = await S.store.claimDaily(myWalletId());
     if (got) { sfx.ching(); setTimeout(() => toast(`🎁 ได้ค่าขนมวันนี้ ${fmt(got)} ฿ แล้ว!`, 'good'), 400); }
+    return got;
   } catch (e) { console.warn('daily', e); }
 }
 setInterval(() => { if (S.me.role === 'buyer' && S.store && myWallet()?.last_daily && myWallet().last_daily < bkkToday()) claimDaily().then(refresh); }, 60000);
@@ -190,41 +209,76 @@ function showMode() {
 }
 
 /* ---------------- data ---------------- */
-let refreshing = false, again = false;
+let refreshing = null, again = false, runId = 0;
+const placeKey = () => S.me.role + ':' + (S.me.shop || '');   // กำลังอยู่ที่ไหน (บทบาท + ร้าน)
 async function refresh() {
   if (!S.store) return;
-  if (refreshing) { again = true; return; }
-  refreshing = true;
+  const key = placeKey();
+  if (refreshing === key) { again = true; return; }   // ย้ายร้านแล้ว → ไม่ต้องรอรอบเก่า เริ่มโหลดที่ใหม่ได้เลย
+  refreshing = key; again = false;
+  const id = ++runId, stale = () => id !== runId || key !== placeKey();   // ผลของรอบเก่า → ทิ้ง ไม่เอามาทับหน้าปัจจุบัน
   try {
-    if (S.me.role === 'buyer' && S.shop && isMyShop(S.shop)) { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; toast('ซื้อของร้านตัวเองไม่ได้นะ 🙅', 'bad'); }
+    if (S.me.role === 'buyer' && S.shop && isMyShop(S.shop)) { S.me.shop = null; saveMe(); S.store.setShop(null); clearShop(); S.cart = {}; toast('ซื้อของร้านตัวเองไม่ได้นะ 🙅', 'bad'); render(); refresh(); return; }
     if (!inShop()) {
       const [openShops, myW, txns, myAll] = await Promise.all([S.store.listOpenShops(), S.store.getWallet(myWalletId()), S.store.listTxns(myWalletId()),
         S.me.role === 'buyer' ? S.store.listMyOrders(myWalletId()) : []]);
-      Object.assign(S, { openShops, myW, txns, myAll, shop: null, products: [], orders: [], wallets: [] });
+      if (stale()) return;
+      Object.assign(S, { openShops, myW, txns, myAll, shop: null, products: [], orders: [], wallets: [], listReady: true });
       S.shopNames ||= {}; openShops.forEach(sh => { S.shopNames[sh.code] = sh.name; });
-      await loadShopInfo();
-      notifyChanges();
     } else {
-      const [shop, products, wallets, orders, txns, myW, topups, jobs, myAll] = await Promise.all([
+      const seller = S.me.role === 'seller';
+      const [shop, products, wallets, orders, txns, myW, topups, jobs, myAll, personalW] = await Promise.all([
         S.store.getShop(), S.store.listProducts(), S.store.listWallets(), S.store.listOrders(), S.store.listTxns(myWalletId()), S.store.getWallet(myWalletId()), S.store.listTopups(), S.store.listJobs(),
-        S.me.role === 'buyer' ? S.store.listMyOrders(myWalletId()) : [],
+        seller ? [] : S.store.listMyOrders(myWalletId()), seller ? S.store.getWallet(buyerWalletId(deviceId)) : null,
       ]);
+      if (stale()) return;
       Object.assign(S, { shop, products, wallets, orders, txns, myW, topups, jobs, myAll });
+      if (seller) S.personalW = personalW;
       if (shop) { S.shopNames ||= {}; S.shopNames[shop.code] = shop.name; }
-      if (S.me.role === 'buyer') await loadShopInfo();
       prefetchHd(products); pruneHd(products);
-      if (shop && S.me.role === 'seller') {   // จำรูป/ชื่อร้านของเราไว้แสดงในหน้าโหลดครั้งหน้า
-        const sp = JSON.stringify({ logo: shop.logo || null, name: shop.name || '', role: S.me.role });
-        if (localStorage.getItem('nfc_splash') !== sp) try { localStorage.setItem('nfc_splash', sp); } catch {}
-      }
-      if (S.me.role === 'seller') S.personalW = await S.store.getWallet(buyerWalletId(deviceId));
-      notifyChanges();
+      rememberSplash();
     }
+    S.loadErr = shopMissing() ? 'ไม่พบร้านนี้' : null;
+    paintPics();   // รูปที่โหลดเสร็จระหว่างรอข้อมูลชุดอื่น
+    notifyChanges();
     render();
-    S.loadErr = null;
-  } catch (e) { console.error(e); S.loadErr = errMsg(e); toast(errMsg(e), 'bad'); if (!S.shop && inShop()) render(); }
-  refreshing = false;
-  if (again) { again = false; refresh(); }
+    if (S.me.role === 'buyer') loadShopInfo();
+  } catch (e) {
+    if (stale()) return;
+    console.error(e); S.loadErr = errMsg(e); toast(errMsg(e), 'bad'); if (inShop() ? !S.shop : !S.listReady) render();
+  } finally {
+    if (id === runId) { refreshing = null; if (again) { again = false; refresh(); } }
+  }
+}
+const shopMissing = () => inShop() && !S.shop;
+function rememberSplash() {   // จำรูป/ชื่อร้านของเราไว้แสดงในหน้าโหลดครั้งหน้า
+  const shop = S.shop; if (!shop || shop.picWait || S.me.role !== 'seller') return;
+  const sp = JSON.stringify({ logo: shop.logo || null, name: shop.name || '', role: S.me.role });
+  if (localStorage.getItem('nfc_splash') !== sp) try { localStorage.setItem('nfc_splash', sp); } catch {}
+}
+// เอารูปที่โหลดมาแล้วใส่ในข้อมูลที่แสดงอยู่
+function paintPics() {
+  const st = S.store; if (!st?.withPic) return;
+  S.products = S.products.map(p => st.withPic(p)); S.wallets = S.wallets.map(w => st.withAv(w));
+  S.openShops = S.openShops.map(sh => st.withLogo(sh)); if (S.shop) S.shop = st.withLogo(S.shop);
+  for (const c in S.shopInfo || {}) S.shopInfo[c] = st.withLogo(S.shopInfo[c]);
+  S.myW = st.withAv(S.myW); S.personalW = st.withAv(S.personalW);
+}
+function onPics(kind, ids) {
+  const typing = S.drag || S.deferRender || isTyping();
+  paintPics(); rememberSplash();
+  if (kind === 'p') {   // เติมเฉพาะรูปในการ์ด ไม่วาดทั้งหน้าใหม่ (แถวเมนูไม่กระตุก)
+    let all = true;
+    ids.forEach(id => {
+      const p = product(id), els = document.querySelectorAll(`#main [data-pi="${id}"]`); if (!p) return;
+      if (!els.length) all = false;
+      els.forEach(el => { el.outerHTML = pic(p); });
+      if (S.editing?.id === id && !S.editing.picSet) { S.editing.image = p.image; S.editing.picWait = false; const pv = $('#pv'); if (pv) pv.innerHTML = pic(p); }
+      if (Z.pid === id && p.image && $('#zoom-img.nopic')) { $('#zoom-img').src = p.image; $('#zoom-img').classList.remove('nopic', 'wait'); $('#zoom-spin')?.remove(); }
+    });
+    if (all && !typing && S.shop && PIC_TABS[S.tab]) lastHTML.set($('#main'), `<!--${S.tab}-->` + PIC_TABS[S.tab]());
+  }
+  render();
 }
 /* ---------------- notifications ---------------- */
 let swReg = null;
@@ -232,7 +286,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').the
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.nfcTab) goTo(e.data.nfcTab, e.data.nfcShop); });
 // ไปแท็บ (และร้าน) ที่แจ้งเตือนชี้ไป
 async function goTo(tab, shop) {
-  if (S.me.role === 'buyer' && shop && shop !== S.me.shop && !isMyShop(shop)) { await enterShop(shop, true); }
+  if (S.me.role === 'buyer' && shop && shop !== S.me.shop && !isMyShop(shop)) { await enterShop(shop, true); refresh(); }
   if (TABS[S.me.role]?.some(t => t[0] === tab)) { S.tab = tab; render(); }
 }
 const canNotify = () => 'Notification' in window;
@@ -324,16 +378,12 @@ function render() {
     setSrc($('#brand-logo'), 'assets/favicon.png');
     setText($('#wallet-bal'), fmtShort(myWallet()?.balance) + ' ฿');
     setHTML($('#tabs'), '');
-    setHTML($('#main'), vShops());
+    setHTML($('#main'), S.listReady ? vShops() : waiting());
     return;
   }
-  if (!S.shop) {   // ยังโหลดร้านไม่เสร็จ → โครงการ์ดสีเทา · ถ้าโหลดไม่ได้ → บอกและให้ลองใหม่
-    setHTML($('#main'), S.loadErr ? `<div class="empty"><div class="big">📡</div>โหลดข้อมูลร้านไม่สำเร็จ<br><small>${esc(S.loadErr)}</small><br><button class="btn sm" data-act="retry">ลองใหม่</button></div>` : skeleton());
-    return;
-  }   // ยังโหลดร้านไม่เสร็จ → โครงการ์ดสีเทา
-  setText($('#shop-name'), S.shop?.name || '');
-  $('#logo-wrap').className = 'top-logo-wrap ' + (shopLive(S.shop) ? 'live' : 'off');
-  setSrc($('#brand-logo'), S.shop?.logo || 'assets/favicon.png');
+  setText($('#shop-name'), S.shop?.name || S.shopNames?.[S.me.shop] || 'กำลังเข้าร้าน…');
+  $('#logo-wrap').className = 'top-logo-wrap ' + (!S.shop ? '' : shopLive(S.shop) ? 'live' : 'off');
+  setSrc($('#brand-logo'), S.shop?.logo || (!S.shop || S.shop.picWait) && S.openShops.find(x => x.code === S.me.shop)?.logo || 'assets/favicon.png');
   setText($('#wallet-bal'), fmtShort(myWallet()?.balance) + ' ฿');
   const pending = S.orders.filter(o => o.status === 'ordered' || o.status === 'billing').length;
   const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
@@ -349,6 +399,7 @@ function render() {
   const badge = S.me.role === 'seller' ? pending + jobsDot : myReady;
   const title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง'); if (document.title !== title) document.title = title;
   if (!TABS[S.me.role].some(t => t[0] === S.tab)) S.tab = TABS[S.me.role][0][0];
+  if (!S.shop) { setHTML($('#main'), waiting()); return; }   // ยังโหลดไม่เสร็จ → โครงการ์ดสีเทา หรือปุ่มลองใหม่
   const views = { menu: vMenu, myorders: vMyOrders, wallet: vWallet, jobs: S.me.role === 'seller' ? vJobsSeller : vJobsBuyer, incoming: vIncoming, manage: vManage, shopinfo: vShopInfo };
   const main = $('#main'), y = main.scrollTop;
   // กำลังพิมพ์อยู่ → ยังไม่วาดหน้าใหม่ (ไม่งั้นข้อความ/คีย์บอร์ดหาย) รอพิมพ์เสร็จค่อยวาด
@@ -490,7 +541,7 @@ async function loadShopInfo() {   // ชื่อ/โลโก้ของร้
   S.shopInfo ||= {};
   const need = [...new Set((S.myAll || []).filter(o => UNPAID.includes(o.status)).map(o => o.shop))].filter(c => !S.shopInfo[c]);
   if (!need.length) return;
-  try { (await S.store.getShopsInfo(need)).forEach(sh => { S.shopInfo[sh.code] = sh; S.shopNames ||= {}; S.shopNames[sh.code] = sh.name; }); } catch {}
+  try { (await S.store.getShopsInfo(need)).forEach(sh => { S.shopInfo[sh.code] = sh; S.shopNames ||= {}; S.shopNames[sh.code] = sh.name; }); render(); } catch {}
 }
 function myPendingByShop() {
   const by = {};
@@ -505,6 +556,8 @@ function orderTag(g) {
   const parts = [g.served && `🍽 มาแล้ว ${g.served}`, g.billing && `🧾 รอรับเงิน ${g.billing}`, g.cooking && `🍳 กำลังทำ ${g.cooking}`].filter(Boolean);
   return `<span class="ordtag ${g.served ? 'hot' : ''}">${parts.map(x => `<i>${x}</i>`).join('')}<i class="sum">${fmt(g.total)} ฿</i></span>${g.served ? '<span class="billcta">🧾 กดเรียกเก็บเงิน</span>' : ''}`;
 }
+const PIC_TABS = { menu: () => vMenu(), manage: () => vManage() };   // หน้าที่มีรูปเมนู
+const waiting = () => S.loadErr ? `<div class="empty"><div class="big">📡</div>โหลดข้อมูลร้านไม่สำเร็จ<br><small>${esc(S.loadErr)}</small><br><button class="btn sm" data-act="retry">ลองใหม่</button></div>` : skeleton();
 function skeleton() {
   return `<div class="sk"><div class="sk-bar"></div><div class="sk-grid">${'<div class="sk-card"><i></i><b></b><s></s></div>'.repeat(4)}</div></div>`;
 }
@@ -787,7 +840,8 @@ async function saveProduct() {
   const price = Math.round(Number(e.price));
   if (!e.name.trim()) { shake($('#p-name')); return toast('ใส่ชื่อเมนูก่อนนะ'); }
   if (!(price >= 0) || e.price === '') { shake($('#p-price')); return toast('ใส่ราคาก่อนนะ'); }
-  const row = { name: e.name.trim(), price, category: e.category.trim() || 'ทั่วไป', emoji: e.emoji, image: e.image, available: e.available };
+  const row = { name: e.name.trim(), price, category: e.category.trim() || 'ทั่วไป', emoji: e.emoji, available: e.available };
+  if (!e.id || e.picSet) row.image = e.image ?? null;   // ส่งรูปเฉพาะตอนเปลี่ยน (รูปเดิมอาจยังโหลดไม่เสร็จ ห้ามทับ)
   if ('image_hd' in e) row.image_hd = e.image_hd;
   if (e.id) row.id = e.id;
   const btn = document.querySelector('[data-act="save-prod"]'), label = btn?.innerHTML;
@@ -909,7 +963,7 @@ $('#file-pick').addEventListener('change', async e => {
     return;
   }
   if (!S.editing) return;
-  try { syncForm(); const pic = await cropImage(f, { size: 360, hd: 1600, title: '🍽 จัดรูปเมนู' }); if (!pic) return; S.editing.image = pic.img; S.editing.image_hd = pic.hd; reopenEditing(); }
+  try { syncForm(); const pic = await cropImage(f, { size: 360, hd: 1600, title: '🍽 จัดรูปเมนู' }); if (!pic) return; S.editing.picSet = true; S.editing.picWait = false; S.editing.image = pic.img; S.editing.image_hd = pic.hd; reopenEditing(); }
   catch { toast('อ่านรูปไม่ได้ ลองรูปอื่นนะ', 'bad'); }
 });
 // re-render keeps typed values
@@ -1038,7 +1092,7 @@ document.addEventListener('click', async e => {
   if (d.avail) { const p = product(+d.avail); await S.store.upsertProduct({ id: p.id, available: !p.available }); return refresh(); }
   if (d.edit) return productSheet(product(+d.edit));
   if (d.newin !== undefined) { e.preventDefault(); return productSheet(null, { name: '', price: '', category: d.newin, emoji: '🍗', image: null, available: true }); }
-  if (d.emoji && S.editing) { syncForm(); S.editing.emoji = d.emoji; S.editing.image = null; S.editing.image_hd = null; return reopenEditing(); }
+  if (d.emoji && S.editing) { syncForm(); S.editing.emoji = d.emoji; S.editing.picSet = true; S.editing.picWait = false; S.editing.image = null; S.editing.image_hd = null; return reopenEditing(); }
 
   switch (d.act) {
     case 'close': return closeSheet();
@@ -1046,7 +1100,7 @@ document.addEventListener('click', async e => {
     case 'close-shop': if (await ask('ปิดร้านตอนนี้?<br><small>คนซื้อจะสั่งเพิ่มไม่ได้</small>', { ok: 'ปิดร้าน', danger: true })) return setShopOpen(false); return;
     case 'own-shop': sfx.bad(); return toast('นี่คือร้านของคุณเอง ซื้อเองไม่ได้นะ 🙅 สลับเป็น “ขาย” เพื่อจัดการร้าน', 'bad');
     case 'pick-shop': return $('#btn-shops').click();
-    case 'retry': S.loadErr = null; render(); return refresh();
+    case 'retry': S.loadErr = null; render(); refreshing = null; return refresh();   // กดเองแล้ว → ไม่รอรอบเก่าที่อาจค้างอยู่
     case 'go-menu': S.tab = 'menu'; return render();
     case 'my-shop': return document.querySelector('#btn-switch [data-r="seller"]')?.click();
     case 'open-cart': return cartSheet();
@@ -1128,7 +1182,7 @@ document.addEventListener('click', async e => {
     case 'pick-avatar': S.pickFor = 'avatar'; return $('#file-pick').click();
     case 'pick-logo': S.pickFor = 'logo'; return $('#file-pick').click();
     case 'rm-logo': await S.store.updateShop({ logo: null }); toast('กลับไปใช้โลโก้ NFC แล้ว'); await refresh(); return shopInfoSheet();
-    case 'rm-img': syncForm(); S.editing.image = null; S.editing.image_hd = null; return reopenEditing();
+    case 'rm-img': syncForm(); S.editing.picSet = true; S.editing.picWait = false; S.editing.image = null; S.editing.image_hd = null; return reopenEditing();
     case 'save-prod': return saveProduct();
     case 'del-prod':
       if (!(await ask(`ลบเมนู “${esc(S.editing.name)}”?`, { ok: 'ลบเมนู', danger: true }))) return;
@@ -1195,6 +1249,7 @@ function splashStuck(msg) {
 }
 async function boot() {
   S.store = await createStore();
+  S.store.onPics = onPics;
   if (S.store.mode === 'cloud') {
     S.store.onAuth(ev => { if (ev === 'SIGNED_OUT') { clearInterval(heartbeatT); show('v-auth'); } });
     if (!(await S.store.session())) {
@@ -1233,6 +1288,7 @@ boot();
 
 
 /* ================= zoom viewer (v1.39): tap 🔍 on a menu photo ================= */
+const BLANK = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22360%22 height=%22360%22/%3E';
 const Z = { s: 1, x: 0, y: 0, pts: new Map(), start: null, lastTap: 0, pid: null };
 function zApply(anim) {
   const img = $('#zoom-img'); if (!img) return;
@@ -1252,8 +1308,8 @@ function openZoom(id) {
   if (!el) { el = document.createElement('div'); el.id = 'zoom'; el.className = 'zoom-overlay'; document.body.appendChild(el); zBind(el); }
   const hd = p.image_hd, ready = hd && HD.get(hd)?.ok;
   el.innerHTML = `<button class="zoom-x" data-zclose aria-label="ปิด">✕</button>
-    <div class="zoom-stage" id="zoom-stage">${p.image ? `<img id="zoom-img" src="${ready ? hdSrc(hd) : p.image}" alt="" draggable="false" class="${hd && !ready ? 'wait' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
-      ${hd && !ready ? '<div class="zoom-spin" id="zoom-spin"></div>' : ''}</div>
+    <div class="zoom-stage" id="zoom-stage">${p.image || p.picWait ? `<img id="zoom-img" src="${ready ? hdSrc(hd) : p.image || BLANK}" alt="" draggable="false" class="${!ready && (hd || !p.image) ? 'wait' : ''}${!p.image && !ready ? ' nopic' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
+      ${!ready && (hd || p.picWait) ? '<div class="zoom-spin" id="zoom-spin"></div>' : ''}</div>
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
       ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`
         : p.available ? `<div class="zq"><button data-zq="-1" aria-label="ลด">−</button><b id="zq-n">1</b><button data-zq="1" aria-label="เพิ่ม">+</button></div>` : '<span class="zoom-off">หมดแล้ว</span>'}</div>
@@ -1262,8 +1318,8 @@ function openZoom(id) {
   el.classList.add('on'); zApply();
   if (hd && !ready) {   // ยังโหลดรูปละเอียดไม่เสร็จ: ซ่อนรูปย่อ โชว์วงหมุน แล้วค่อยแสดงรูปชัดทีเดียว
     const show = src => { if (Z.pid !== id) return; const im = $('#zoom-img'); if (im) { im.src = src; im.classList.remove('wait'); } $('#zoom-spin')?.remove(); };
-    const t = setTimeout(() => show(p.image), 8000);          // เน็ตช้ามาก → ใช้รูปย่อไปก่อน
-    loadHd(hd, true).then(ok => { clearTimeout(t); show(ok ? hdSrc(hd) : p.image); });
+    const t = setTimeout(() => show(product(id)?.image || p.image || BLANK), 8000);          // เน็ตช้ามาก → ใช้รูปย่อไปก่อน
+    loadHd(hd, true).then(ok => { clearTimeout(t); show(ok ? hdSrc(hd) : product(id)?.image || p.image || BLANK); });
   }
 }
 /* โหลดรูปละเอียดล่วงหน้าแบบเงียบๆ เพื่อให้กดซูมแล้วชัดทันที */
