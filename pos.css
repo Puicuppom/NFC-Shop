@@ -795,3 +795,6 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)) !important; }
 
 /* รูปเมนูที่กำลังโหลด (v1.61) */
 .picwait { display: block; width: 100%; height: 100%; min-height: 40px; background: linear-gradient(90deg, #efe4d7 25%, #f8f1e8 50%, #efe4d7 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite linear; }
+/* หน้าเลือกร้านไม่มีแท็บ → ซ่อนแถบล่าง และไม่ต้องเผื่อที่ว่างให้แถบ (v1.61.1) */
+#tabs.tabs:empty { display: none; }
+main:has(+ #tabs:empty) { padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important; }
