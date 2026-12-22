@@ -788,3 +788,7 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)) !important; }
 #tabs button.on .ic { transform: translateY(-27px) scale(1.12); }
 #tabs .bubble::before { width: 58px; height: 58px; }
 #tabs .bubble { top: -24px; }
+/* v1.60.1: bubble without cream ring — a smooth bump of the bar */
+#tabs .bubble::before { border: 0; width: 60px; height: 60px; background: linear-gradient(160deg, #ee4a38, #d62a24); box-shadow: 0 -4px 10px -4px rgba(214,32,39,.45); }
+#tabs .bubble { top: -22px; }
+#tabs button.on .ic { transform: translateY(-24px) scale(1.12); }
