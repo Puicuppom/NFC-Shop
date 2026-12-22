@@ -339,10 +339,13 @@ function render() {
   const jobsDot = S.me.role === 'seller' ? pendingTopups().length : 0;
   const myActive = S.orders.filter(o => o.buyer_id === myWalletId() && UNPAID.includes(o.status));   // เฉพาะร้านนี้
   const myReady = myActive.length, myHot = myActive.some(o => o.status === 'served');
-  setHTML($('#tabs'), TABS[S.me.role].map(([id, emo, label]) => {
+  const tabs = TABS[S.me.role], ti = Math.max(0, tabs.findIndex(t => t[0] === S.tab));
+  setHTML($('#tabs'), '<i class="bubble" aria-hidden="true"></i>' + tabs.map(([id, emo, label]) => {
     const dot = (id === 'incoming' && pending) ? pending : (id === 'myorders' && myReady) ? myReady : (id === 'jobs' && jobsDot) ? jobsDot : 0;
-    return `<button data-tab="${id}" class="${S.tab === id ? 'on' : ''}"><span>${emo}</span>${label}${dot ? `<i class="dot${id === 'myorders' && !myHot ? ' calm' : ''}">${dot}</i>` : ''}</button>`;
+    return `<button data-tab="${id}" aria-label="${label}"><span class="ic">${emo}</span><span class="lb">${label}</span>${dot ? `<i class="dot${id === 'myorders' && !myHot ? ' calm' : ''}">${dot}</i>` : ''}</button>`;
   }).join(''));
+  const tb = $('#tabs'); tb.style.setProperty('--n', tabs.length); tb.style.setProperty('--i', ti);   // วงกลมเลื่อนไปแท็บที่เลือก
+  tb.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   const badge = S.me.role === 'seller' ? pending + jobsDot : myReady;
   const title = (badge ? `(${badge}) ` : '') + 'NFC – ' + (S.shop?.name || 'ร้านจำลอง'); if (document.title !== title) document.title = title;
   if (!TABS[S.me.role].some(t => t[0] === S.tab)) S.tab = TABS[S.me.role][0][0];
