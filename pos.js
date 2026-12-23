@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.61.1';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.61.2';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -375,7 +375,7 @@ function render() {
   if (!inShop()) {
     setText($('#shop-name'), 'เลือกร้านที่เปิดอยู่');
     $('#logo-wrap').className = 'top-logo-wrap';
-    setSrc($('#brand-logo'), 'assets/favicon.png');
+    setSrc($('#brand-logo'), S.me.avatar || 'assets/favicon.png');   // ยังไม่ได้เข้าร้าน → รูปโปรไฟล์ของผู้ใช้
     setText($('#wallet-bal'), fmtShort(myWallet()?.balance) + ' ฿');
     setHTML($('#tabs'), '');
     setHTML($('#main'), S.listReady ? vShops() : waiting());
