@@ -814,6 +814,7 @@ main.inst-card { flex: none; width: min(400px, 100%); margin: auto; padding: 20p
 .inst-card h1 { margin: 4px 0 0; font-size: 34px; line-height: 1.1; color: var(--red); letter-spacing: 3px; }
 .inst-card #msg { margin: 4px 0 16px; }
 .inst-card a.btn { text-decoration: none; }
+main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 0; }
 .inst-card [hidden] { display: none !important; }
 .inst-qr { width: min(240px, 100%); display: block; margin: 0 auto 14px; }
 .inst-steps { text-align: left; margin: 0 0 16px; padding: 12px 14px 12px 34px; background: var(--cream); border-radius: 14px; }

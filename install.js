@@ -27,14 +27,32 @@
   const openBrowser = () => { location.href = browserUrl(); setTimeout(stuck, 2500); };
 
   /* ---------- ติดตั้งลงหน้าจอ ---------- */
-  let prompt = null;
+  let prompt = null, installed = false, waiting = false;
+  // ติดตั้งเสร็จแล้ว → ปุ่มเปิดแอปแทนปุ่มติดตั้ง (intent แบบไม่ระบุแอป ให้ Android เลือกแอป NFC ที่ติดตั้งไว้)
+  const showOpen = () => {
+    if (installed) return; installed = true;
+    say('ติดตั้งแล้ว ✅ เปิดจากไอคอน NFC บนหน้าจอหลักได้เลย');
+    $('go-install').hidden = $('steps').hidden = $('go-web').hidden = true;
+    $('go-app').href = `intent://${location.host}/#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(location.origin + '/')};end`;
+    $('go-app').hidden = false;
+  };
+  // ถาม Chrome ว่าแอปอยู่ในเครื่องแล้วหรือยัง (อาศัย related_applications ใน manifest.json)
+  const check = async () => { try { if ((await navigator.getInstalledRelatedApps?.())?.length) showOpen(); } catch {} return installed; };
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; });
-  addEventListener('appinstalled', () => { say('ติดตั้งแล้ว ✅ เปิดจากไอคอน NFC บนหน้าจอได้เลย'); $('go-install').hidden = true; $('steps').hidden = true; });
+  // appinstalled มาตอนกดยอมรับ แอปจริงเสร็จช้ากว่าหลายวินาที จึงรอจนตรวจเจอก่อนขึ้นปุ่มเปิด
+  addEventListener('appinstalled', async () => {
+    if (waiting || installed) return; waiting = true;
+    say('กำลังติดตั้ง… รอสักครู่'); $('go-install').hidden = $('steps').hidden = true;
+    for (let i = 0; i < 20 && !(await check()); i++) await new Promise(r => setTimeout(r, 1500));
+    waiting = false;
+    if (!installed) { say('ถ้าเห็นไอคอน NFC บนหน้าจอหลักแล้ว แตะเพื่อเปิดแอปได้เลย'); $('go-install').hidden = false; }
+  });
   $('go-install').onclick = async () => {
     if (prompt) { const p = prompt; prompt = null; p.prompt(); await p.userChoice; return; }
     if (ios) return steps(['แตะปุ่ม <b>แชร์</b> <span class="ios-share" aria-hidden="true"></span> ของ Safari<br><small>ถ้าไม่เห็น ให้แตะ <b>⋯</b> ข้างช่องที่อยู่เว็บก่อน</small>',
-      'เลื่อนลง แตะ <b>เพิ่มไปยังหน้าจอโฮม</b><br><small>Add to Home Screen</small>', 'แตะ <b>เพิ่ม</b> (Add) มุมขวาบน']);
-    steps(['แตะเมนู <b>⋮</b> ของเบราว์เซอร์', 'แตะ <b>ติดตั้งแอป</b> หรือ <b>เพิ่มลงในหน้าจอหลัก</b>', 'ถ้าติดตั้งไว้แล้ว เปิดจากไอคอน NFC บนหน้าจอได้เลย']);
+      'เลื่อนลง แตะ <b>เพิ่มไปยังหน้าจอโฮม</b><br><small>Add to Home Screen</small>', 'แตะ <b>เพิ่ม</b> (Add) มุมขวาบน',
+      'กลับหน้าจอโฮม แตะไอคอน <b>NFC</b> เพื่อเปิดแอป<br><small>ครั้งแรกต้องเข้าสู่ระบบอีกครั้ง</small>']);
+    steps(['แตะเมนู <b>⋮</b> ของเบราว์เซอร์', 'แตะ <b>ติดตั้งแอป</b> หรือ <b>เพิ่มลงในหน้าจอหลัก</b>', 'กลับหน้าจอหลัก แตะไอคอน <b>NFC</b> เพื่อเปิดแอป']);
   };
 
   $('go-browser').onclick = openBrowser;
@@ -43,9 +61,11 @@
     catch { window.getSelection().removeAllRanges(); $('copy').textContent = page; }   // คัดลอกเองไม่ได้ → แสดงลิงก์ให้กดค้าง
   };
 
-  if (!android && !ios) { say('สแกนด้วยมือถือเพื่อเปิดหรือติดตั้งแอป'); $('qr').hidden = false; return; }
-  if (standalone) { say('ติดตั้งแอปบนเครื่องนี้แล้ว ✅'); $('go-browser').textContent = `เปิดใน ${name}`; $('go-browser').hidden = false; $('go-app').textContent = 'กลับเข้าแอป'; return; }
-  if (right || q.has('stay')) { $('go-install').hidden = false; if (!right) say(`เปิด ${name} ไม่ได้ ใช้เบราว์เซอร์นี้แทนได้`); return; }
+  if (!android && !ios) { say('สแกนด้วยมือถือเพื่อเปิดหรือติดตั้งแอป'); $('qr').hidden = false; $('go-web').textContent = 'ใช้ในเบราว์เซอร์นี้'; return; }
+  if (standalone) { say('ติดตั้งแอปบนเครื่องนี้แล้ว ✅'); $('go-browser').textContent = `เปิดใน ${name}`; $('go-browser').hidden = false; $('go-app').textContent = 'กลับเข้าแอป'; $('go-app').hidden = false; $('go-web').hidden = true; return; }
+  if (right || q.has('stay')) { $('go-install').hidden = false; if (!right) say(`เปิด ${name} ไม่ได้ ใช้เบราว์เซอร์นี้แทนได้`);
+    if (android) { check(); document.addEventListener('visibilitychange', () => { if (!document.hidden && !waiting) check(); }); }
+    return; }
 
   $('go-browser').textContent = `เปิดด้วย ${name}`; $('go-browser').hidden = false; $('copy').hidden = false;
   say(`กำลังเปิดด้วย ${name}…`);
