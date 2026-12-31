@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.61.2';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.62.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -324,7 +324,7 @@ function notifyChanges() {
     if (w) {
       const ch = st => (S.myAll || []).filter(o => o.status === st && w[o.id] !== st);
       const at = o => o.shop !== S.me.shop ? ` ที่ ${S.shopNames?.[o.shop] || o.shop}` : '';
-      ch('served').forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id}${at(o)} มาแล้ว! กด “เรียกเก็บเงิน” ได้เลย`, tab: 'myorders', shop: o.shop }));
+      ch('served').forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id}${at(o)} มาแล้ว! ${o.served_at ? 'เก็บเงินอัตโนมัติใน 2 นาที' : 'กด “เรียกเก็บเงิน” ได้เลย'}`, tab: 'myorders', shop: o.shop }));
       ch('paid').forEach(o => notify({ title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id}${at(o)} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders', shop: o.shop }));
       ch('cancelled').filter(o => w[o.id]).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}${at(o)}`, sound: 'bad', kind: 'bad', tab: 'myorders', shop: o.shop }));
     }
@@ -338,6 +338,7 @@ function notifyChanges() {
     if (S.me.role === 'seller') {
       const fresh = changed('ordered').filter(o => !was[o.id]);
       changed('billing').forEach(o => notify({ title: '🧾 เรียกเก็บเงิน', body: `${o.buyer_name} เรียกเก็บเงิน ${fmt(o.total)} ฿`, sound: 'ching', tab: 'incoming' }));
+      changed('paid').filter(o => was[o.id] && !tapPaid.has(o.id)).forEach(o => notify({ title: '✅ รับเงินอัตโนมัติแล้ว', body: `รับเงิน ${fmt(o.total)} ฿ จาก ${o.buyer_name} (#${o.id}) เข้าร้านแล้ว`, sound: 'ching', tab: 'incoming' }));
       fresh.forEach(o => notify({ title: '🛎 ออเดอร์ใหม่!', body: `${o.buyer_name}: ${o.items.map(i => `${i.name}×${i.qty}`).join(', ')}`, tab: 'incoming' }));
     }
   }
@@ -354,6 +355,43 @@ function notifyChanges() {
   }
   S.seenTopups = tsnap;
 }
+
+/* ---------------- เก็บเงินอัตโนมัติหลังเสิร์ฟ 2 นาที ---------------- */
+// ฐานข้อมูลเป็นคนตัดสินเวลาและตัดเงิน แอปแค่เรียกเมื่อครบเวลา (ฝั่งไหนเปิดอยู่ก็เรียกได้ ปิดทั้งคู่ → เก็บตอนเปิดครั้งถัดไป)
+const tapPaid = new Set(), autoNext = new Map(), autoPoor = new Set();
+let autoBusy = false;
+const dueAt = o => o.served_at && (o.status === 'served' || o.status === 'billing') ? new Date(o.served_at).getTime() + AUTO_PAY_MS : 0;
+function dueText(o) {   // ตัวเลขนับถอยหลังเติมทีหลังใน paintDue → HTML คงเดิม จอไม่วาดใหม่ทุกวินาที
+  if (!dueAt(o)) return '';
+  return autoPoor.has(o.id) ? 'เงินไม่พอ ระบบจะเก็บให้เมื่อเงินพอ' : `<span data-due="${dueAt(o)}"></span>`;
+}
+function paintDue() {
+  document.querySelectorAll('#main [data-due]').forEach(el => {
+    const s = Math.min(AUTO_PAY_MS / 1000, Math.ceil((+el.dataset.due - Date.now()) / 1000));
+    setText(el, s > 0 ? `เก็บเงินอัตโนมัติใน ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : 'กำลังเก็บเงิน…');
+  });
+}
+async function autoPay() {
+  if (autoBusy || !S.store || !S.me.role) return;
+  const now = Date.now(), mine = S.me.role === 'seller' ? S.orders : [...S.orders, ...(S.myAll || [])].filter(o => o.buyer_id === myWalletId());
+  const ids = [...new Set(mine.filter(o => dueAt(o) && dueAt(o) <= now && (autoNext.get(o.id) || 0) <= now).map(o => o.id))];
+  if (!ids.length) return;
+  autoBusy = true;
+  let changed = false;
+  try {
+    for (const id of ids) {
+      autoNext.set(id, Date.now() + 30000);   // ไม่สำเร็จ → ลองใหม่อีก 30 วินาที
+      try {
+        const left = await S.store.autoPay(id);
+        if (left > 0) { autoNext.set(id, Date.now() + left * 1000); continue; }   // นาฬิกาเครื่องนี้เร็วกว่าฐานข้อมูล
+        if (left < 0) { if (!autoPoor.has(id)) { autoPoor.add(id); changed = true; } }
+        else { autoPoor.delete(id); changed = true; }
+      } catch (e) { console.warn('autopay', id, e); }
+    }
+  } finally { autoBusy = false; }
+  if (changed) refresh();
+}
+setInterval(() => { paintDue(); autoPay(); }, 1000);
 
 /* ---------------- render shell ---------------- */
 const TABS = {
@@ -412,6 +450,7 @@ function render() {
   if (S.tab === 'menu') setupCarousels();
   for (const [id, val] of Object.entries(S.dirty)) { const el = main.querySelector('#' + id); if (el) el.value = val; }
   main.scrollTop = y;
+  paintDue();
 }
 S.dirty = {};
 const isTyping = () => { const ae = document.activeElement; return !!ae && $('#main').contains(ae) && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox'; };
@@ -653,7 +692,8 @@ function orderCard(o, actions = '') {
       <b>#${o.id} ${esc(o.buyer_name)}</b><small class="muted">${timeStr(o.created_at)}</small></div><span class="status ${o.status}">${STATUS[o.status]}</span></div>
     <div class="items-line"><span>${o.items.map(i => `${esc(i.name)}×${i.qty}`).join(' · ')}</span><b>${fmt(o.total)} ฿</b></div>
     ${S.me.role === 'buyer' && o.status !== 'cancelled' ? steps(o.status) : ''}
-    ${S.me.role === 'seller' && UNPAID.includes(o.status) ? `<div class="wait ${waitMin(o) >= 5 ? 'late' : ''}">⏱ รอ ${waitMin(o) < 1 ? 'ไม่ถึง 1' : waitMin(o)} นาที</div>` : ''}
+    ${S.me.role === 'seller' && UNPAID.includes(o.status) ? `<div class="wait ${waitMin(o) >= 5 ? 'late' : ''}">⏱ รอ ${waitMin(o) < 1 ? 'ไม่ถึง 1' : waitMin(o)} นาที${dueAt(o) ? ' · ' + dueText(o) : ''}</div>` : ''}
+    ${S.me.role === 'buyer' && dueAt(o) ? `<div class="wait">⏱ ${dueText(o)}</div>` : ''}
     ${actions ? `<div class="row acts">${actions}</div>` : ''}</div>`;
 }
 const waitMin = o => Math.floor((Date.now() - new Date(o.created_at).getTime()) / 60000);
@@ -774,7 +814,7 @@ function vIncoming() {
     ${jobs ? `<button class="strip info" data-act="go-jobs"><span>💪 มีงานรอตรวจ ${jobs} งาน</span><b>ไปตรวจ ›</b></button>` : ''}
     ${section('รอรับเงิน', billing, o => `<button class="btn sm green grow" data-confirm="${o.id}">ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)}
     ${section('ต้องทำ', ordered, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm grow" data-serve="${o.id}">ทำเสร็จ เสิร์ฟ</button>`)}
-    ${section('เสิร์ฟแล้ว · รอลูกค้าเรียกเก็บเงิน', served, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><small class="muted grow">รอลูกค้ากด “เรียกเก็บเงิน”</small>`)}
+    ${section('เสิร์ฟแล้ว · รอเก็บเงิน', served, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button>${dueAt(o) ? '' : '<small class="muted grow">รอลูกค้ากด “เรียกเก็บเงิน”</small>'}`)}
     ${empty ? `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์${shopLive(S.shop) ? ' รอลูกค้าอยู่นะ' : ''}${!shopLive(S.shop) ? '<br><button class="btn sm" data-act="open-shop">เปิดร้าน</button>' : ''}${!S.products.length ? '' : ''}</div>` : ''}
     ${foldList('เสร็จแล้ววันนี้', doneToday)}`;
 }
@@ -1081,8 +1121,9 @@ document.addEventListener('click', async e => {
   if (d.serve) { await S.store.setOrderStatus(+d.serve, 'served'); sfx.bell(); return refresh(); }
   if (d.bill) { await S.store.setOrderStatus(+d.bill, 'billing'); sfx.tap(); toast('🧾 เรียกเก็บเงินแล้ว รอคนขายยืนยันนะ'); return refresh(); }
   if (d.confirm) {
+    tapPaid.add(+d.confirm);
     try { await S.store.confirmPayment(+d.confirm); sfx.ching(); toast('✅ รับเงินแล้ว เงินเข้าลิ้นชักร้าน', 'good'); }
-    catch (err) { sfx.bad(); toast(errMsg(err) + (String(err.message).includes('NOT_ENOUGH') ? ' (ลูกค้าต้องหาเงินเพิ่มก่อน)' : ''), 'bad'); }
+    catch (err) { tapPaid.delete(+d.confirm); sfx.bad(); toast(errMsg(err) + (String(err.message).includes('NOT_ENOUGH') ? ' (ลูกค้าต้องหาเงินเพิ่มก่อน)' : ''), 'bad'); }
     return refresh();
   }
   if (d.cancel) {

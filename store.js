@@ -18,6 +18,7 @@ const nowIso = () => new Date().toISOString();
 export const DAILY_AMOUNT = 100;
 // ค่าขนม: วันใหม่เริ่ม 08:00 น. เวลาไทย (UTC+7 แล้วถอย 8 ชม.)
 export const bkkToday = () => new Date(Date.now() + (7 - 8) * 3600e3).toISOString().slice(0, 10);
+export const AUTO_PAY_MS = 2 * 60 * 1000;   // เสิร์ฟครบเท่านี้ → เก็บเงินอัตโนมัติ (ต้องตรงกับ nfc_auto_pay ใน SQL อัปเดต 19)
 export const UNPAID = ['ordered', 'served', 'billing'];
 // เวลาไทยตอนนี้เป็น "HH:MM"
 export const bkkHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace('24:', '00:');
@@ -134,7 +135,17 @@ class LocalStore {
   }
   async listOrders() { return this.db().orders.filter(o => o.shop === this.shop).sort((a, b) => b.id - a.id).slice(0, 200); }
   async listMyOrders(buyerId) { return this.db().orders.filter(o => o.buyer_id === buyerId).sort((a, b) => b.id - a.id).slice(0, 60); }
-  async setOrderStatus(id, status) { const db = this.db(); db.orders.find(o => o.id === id).status = status; this.write(db); }
+  async setOrderStatus(id, status) { const db = this.db(); const o = db.orders.find(x => x.id === id); if (status === 'served' && o.status === 'ordered') o.served_at = nowIso(); o.status = status; this.write(db); }
+  async autoPay(id) {   // ผลลัพธ์เหมือน nfc_auto_pay: 0 = จบแล้ว · >0 = เหลือกี่วินาที · -1 = เงินไม่พอ
+    const db = this.db(), o = db.orders.find(x => x.id === id);
+    if (!o?.served_at || !['served', 'billing'].includes(o.status)) return 0;
+    const left = new Date(o.served_at).getTime() + AUTO_PAY_MS - Date.now();
+    if (left > 0) return Math.ceil(left / 1000);
+    if (o.status === 'served') { o.status = 'billing'; this.write(db, true); }
+    if ((db.wallets.find(x => x.id === o.buyer_id)?.balance || 0) < o.total) return -1;
+    await this.confirmPayment(id);
+    return 0;
+  }
   async cancelOrder(id) {
     const db = this.db();
     const o = db.orders.find(x => x.id === id);
@@ -216,7 +227,7 @@ async function picPut(kind, id, h, json) {
 export const NET_TIMEOUT_MS = 10000;
 const PIC_TIMEOUT_MS = 45000;   // ชุดรูปใหญ่กว่า ให้เวลามากกว่า
 // ลองซ้ำเฉพาะคำขอที่ทำซ้ำแล้วผลเหมือนเดิม (สั่งซื้อ/รับเงิน/ส่งงาน ไม่ลองซ้ำ กันรายการซ้ำ)
-const SAFE_POST = /\/rpc\/nfc_(ensure_wallet|claim_daily|set_avatar|claim_account)$|\/rest\/v1\/nfc_wallets$/;
+const SAFE_POST = /\/rpc\/nfc_(ensure_wallet|claim_daily|auto_pay|set_avatar|claim_account)$|\/rest\/v1\/nfc_wallets$/;
 export async function netFetch(input, init = {}) {
   const url = new URL(typeof input === 'string' ? input : input.url || input), method = (init.method || 'GET').toUpperCase();
   const rest = url.pathname.startsWith('/rest/'), refreshTok = url.searchParams.get('grant_type') === 'refresh_token';
@@ -428,8 +439,9 @@ class SupaStore {
   async confirmPayment(id) { this.ok(await this.sb.rpc('nfc_confirm_payment', { p_id: id })); }
   async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(120)); }
   // ออเดอร์ของคนซื้อทุกร้าน (ไว้แจ้งเตือนแม้ไม่ได้อยู่ในร้านนั้น)
-  async listMyOrders(buyerId) { return this.ok(await this.sb.from('nfc_orders').select('id,shop,buyer_id,status,total,created_at').eq('buyer_id', buyerId).order('id', { ascending: false }).limit(60)); }
+  async listMyOrders(buyerId) { const cols = 'id,shop,buyer_id,status,total,created_at'; return await this.sel('nfc_orders', [cols + ',served_at', cols], q => q.eq('buyer_id', buyerId).order('id', { ascending: false }).limit(60)) || []; }
   async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
+  async autoPay(id) { return this.ok(await this.sb.rpc('nfc_auto_pay', { p_id: id })); }
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
   async listJobs() { return this.ok(await this.sb.from('nfc_jobs').select('*').eq('shop', this.shop).eq('active', true).order('id')); }
   async upsertJob(j) {
