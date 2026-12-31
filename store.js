@@ -239,7 +239,7 @@ async function picPut(kind, id, h, json) {
 export const NET_TIMEOUT_MS = 10000;
 const PIC_TIMEOUT_MS = 45000;   // ชุดรูปใหญ่กว่า ให้เวลามากกว่า
 // ลองซ้ำเฉพาะคำขอที่ทำซ้ำแล้วผลเหมือนเดิม (สั่งซื้อ/รับเงิน/ส่งงาน ไม่ลองซ้ำ กันรายการซ้ำ)
-const SAFE_POST = /\/rpc\/nfc_(ensure_wallet|claim_daily|auto_pay|set_avatar|claim_account)$|\/rest\/v1\/nfc_wallets$/;
+const SAFE_POST = /\/rpc\/nfc_(ensure_wallet|claim_daily|auto_pay|set_avatar|claim_account|push_key|push_save)$|\/rest\/v1\/nfc_wallets$/;
 export async function netFetch(input, init = {}) {
   const url = new URL(typeof input === 'string' ? input : input.url || input), method = (init.method || 'GET').toUpperCase();
   const rest = url.pathname.startsWith('/rest/'), refreshTok = url.searchParams.get('grant_type') === 'refresh_token';
@@ -330,6 +330,9 @@ class SupaStore {
   async signOut() { await this.sb.auth.signOut(); }
   async claimAccount({ device, name, avatar }) { return this.ok(await this.sb.rpc('nfc_claim_account', { p_device: device, p_name: name, p_avatar: avatar })); }
   async updateAccount({ name, avatar }) { this.ok(await this.sb.rpc('nfc_update_account', { p_name: name, p_avatar: avatar })); }
+  async pushKey() { return this.ok(await this.sb.rpc('nfc_push_key')); }
+  async savePush(s) { this.ok(await this.sb.rpc('nfc_push_save', { p_endpoint: s.endpoint, p_p256dh: s.keys.p256dh, p_auth: s.keys.auth })); }
+  async removePush(s) { this.ok(await this.sb.rpc('nfc_push_gone', { p_endpoint: s.endpoint, p_auth: s.keys.auth })); }
   onAuth(cb) { this.sb.auth.onAuthStateChange((ev, session) => cb(ev, session)); }
   setShop(code) { this.shop = code; }
   ok({ data, error }) { if (error) throw new Error(error.message); return data; }

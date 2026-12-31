@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.67.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.68.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -119,17 +119,20 @@ $('#btn-switch').onclick = async ev => {
   if (picked && picked === S.me.role) return;                            // กดฝั่งที่เลือกอยู่แล้ว → ไม่ทำอะไร
   S.switching = true; btn.disabled = true; btn.classList.add('busy');
   try {
-    if (S.me.role === 'seller') S.myShopOpen = shopLive(S.shop);
     const to = S.me.role === 'seller' ? 'buyer' : 'seller';
-    document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === to));
-    S.me = { ...S.me, role: to, shop: to === 'seller' ? mySellerShop() : null };
-    saveMe(); S.cart = {};
-    await enter();
+    await toRole(to);
     sfx.tap();
     toast(to === 'seller' ? '🧑‍🍳 สลับเป็นคนขายแล้ว' : `🧒 สลับเป็นคนซื้อแล้ว${S.myShopOpen ? ' · ร้านของเรายังเปิดอยู่' : ''}`, 'good');
   } catch (e) { toast(errMsg(e), 'bad'); }
   finally { S.switching = false; S.switchCool = Date.now() + 1200; btn.disabled = false; btn.classList.remove('busy'); }
 };
+async function toRole(to) {
+  if (S.me.role === 'seller') S.myShopOpen = shopLive(S.shop);
+  document.querySelectorAll('#btn-switch [data-r]').forEach(el => el.classList.toggle('on', el.dataset.r === to));
+  S.me = { ...S.me, role: to, shop: to === 'seller' ? mySellerShop() : null };
+  saveMe(); S.cart = {};
+  await enter();
+}
 const openProfile = () => { $('#v-app').classList.remove('on'); $('#v-login').classList.add('on'); };
 $('#btn-shops').onclick = () => { S.me.shop = null; saveMe(); S.store.setShop(null); S.cart = {}; S.shop = null; S.loadErr = null; $('#main').scrollTop = 0; render(); refresh(); };
 
@@ -158,6 +161,7 @@ async function enter() {
   }, 30000);
   await refresh();
   showMode();
+  syncPush();
 }
 // ล้างข้อมูลร้านเดิม → หน้าจอขึ้นโครงของร้านใหม่ทันที ไม่มีเมนูร้านเก่าค้าง
 function clearShop() { Object.assign(S, { shop: null, products: [], orders: [], wallets: [], topups: [], jobs: [], loadErr: null }); }
@@ -283,37 +287,81 @@ function onPics(kind, ids) {
 /* ---------------- notifications ---------------- */
 let swReg = null;
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r => (swReg = r)).catch(() => {});
-navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.nfcTab) goTo(e.data.nfcTab, e.data.nfcShop); });
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data?.nfcTab) goTo(e.data.nfcTab, e.data.nfcShop, e.data.nfcRole);
+  if (e.data?.nfcPush) { const ok = coversPush(e.data.nfcPush); e.ports[0]?.postMessage(ok); if (ok) refresh(); }
+});
+// เรื่องนี้หน้าที่เปิดอยู่จะเตือนเองไหม (notifyChanges) ถ้าไม่ เช่น อยู่โหมดคนซื้อแต่มีออเดอร์เข้าร้าน → ให้ขึ้นแจ้งเตือนของระบบ
+const coversPush = m => m.role === S.me.role && $('#v-app').classList.contains('on') &&
+  (m.role === 'seller' ? !!(S.seenOrders && S.seenTopups) : m.tab === 'wallet' ? !!S.seenTopups && m.shop === S.me.shop : !!S.seenMine);
 // ไปแท็บ (และร้าน) ที่แจ้งเตือนชี้ไป
-async function goTo(tab, shop) {
+async function goTo(tab, shop, role) {
+  if (role && role !== S.me.role && TABS[role]) {
+    if (S.switching) return;
+    S.switching = true; try { await toRole(role); } catch (e) { return toast(errMsg(e), 'bad'); } finally { S.switching = false; }
+  }
   if (S.me.role === 'buyer' && shop && shop !== S.me.shop && !isMyShop(shop)) { await enterShop(shop, true); refresh(); }
   if (TABS[S.me.role]?.some(t => t[0] === tab)) { S.tab = tab; render(); }
 }
 const canNotify = () => 'Notification' in window;
 const notifyOn = () => canNotify() && Notification.permission === 'granted';
 async function askNotify() {
-  if (!canNotify()) return toast('มือถือ/เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน', 'bad');
+  if (!canNotify()) return toast(/iPhone|iPad/.test(navigator.userAgent) ? 'iPhone: เพิ่มแอปลงหน้าจอโฮม แล้วเปิดจากไอคอนก่อน' : 'มือถือ/เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน', 'bad');
   const p = await Notification.requestPermission();
-  if (p === 'granted') { toast('🔔 เปิดการแจ้งเตือนแล้ว', 'good'); notify({ title: 'NFC', body: 'ทดสอบแจ้งเตือน 🔔 ใช้งานได้แล้ว', silent: true }); }
+  if (p === 'granted') { toast('🔔 เปิดการแจ้งเตือนแล้ว', 'good'); notify({ title: 'NFC', body: 'ทดสอบแจ้งเตือน 🔔 ใช้งานได้แล้ว', silent: true }); syncPush(); }
   else toast('ไม่ได้อนุญาตการแจ้งเตือน (เปิดได้ที่ตั้งค่าเบราว์เซอร์)', 'bad');
   render();
 }
+// ลงทะเบียนเครื่องนี้ให้รับแจ้งเตือนตอนปิดแอป (Web Push · SQL อัปเดต 21) ทำเงียบๆ ทุกครั้งที่เข้าแอป บันทึกซ้ำเฉพาะเมื่อเปลี่ยนหรือครบ 7 วัน
+let pushBusy = false;
+const canPush = () => S.store?.mode === 'cloud' && notifyOn() && 'serviceWorker' in navigator && 'PushManager' in window;
+async function syncPush() {
+  if (pushBusy || !canPush()) return;
+  pushBusy = true;
+  try {
+    const pm = (await navigator.serviceWorker.ready).pushManager;
+    let sub = await pm.getSubscription(), saved = {};
+    try { saved = JSON.parse(localStorage.getItem('nfc_push') || '{}'); } catch {}
+    if (!(sub && saved.ep === sub.endpoint && saved.who === deviceId && Date.now() - saved.at < 7 * 864e5)) {
+      let key = null;
+      for (let i = 0; i < 4 && !(key = await S.store.pushKey()); i++) await new Promise(f => setTimeout(f, 4000));   // เพิ่งรัน SQL: รอกุญแจ
+      if (!key) return;
+      const cur = sub?.options?.applicationServerKey;
+      if (cur && btoa(String.fromCharCode(...new Uint8Array(cur))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') !== key) { await sub.unsubscribe(); sub = null; }
+      sub ||= await pm.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await S.store.savePush(sub.toJSON());
+      localStorage.setItem('nfc_push', JSON.stringify({ ep: sub.endpoint, who: deviceId, at: Date.now() }));
+    }
+    if (!S.pushOn) { S.pushOn = true; render(); }
+  } catch (e) { console.warn('push', e); }   // ยังไม่ได้รัน SQL อัปเดต 21 → เตือนเฉพาะตอนเปิดแอปเหมือนเดิม
+  finally { pushBusy = false; }
+}
+// ออกจากระบบ: เครื่องนี้ต้องไม่ได้รับแจ้งเตือนของบัญชีเดิมอีก
+async function dropPush() {
+  localStorage.removeItem('nfc_push');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  const work = (async () => {
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (!sub) return;
+    await Promise.allSettled([S.store.removePush?.(sub.toJSON()), sub.unsubscribe()]);
+  })().catch(() => {});
+  await Promise.race([work, new Promise(f => setTimeout(f, 4000))]);
+}
 // แจ้งเตือนเดียวกันทุกช่องทาง: เสียง + สั่น + ข้อความในแอป + แจ้งเตือนของระบบ (เมื่อไม่ได้ดูแอปอยู่)
-async function notify({ title, body, sound = 'bell', kind = 'good', tab, silent, shop }) {
+async function notify({ title, body, sound = 'bell', kind = 'good', tab, silent, shop, key }) {
   if (!silent) {
     sfx[sound]?.();
     try { navigator.vibrate?.(sound === 'ching' ? [80, 60, 80] : [200, 80, 200]); } catch {}
     toast(body, kind);
   }
   if (!notifyOn() || (!silent && document.visibilityState === 'visible' && document.hasFocus())) return;
-  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/badge.png', tag: 'nfc-' + (tab || 'x') + '-' + Date.now(), data: { tab, shop }, vibrate: [200, 80, 200] };
+  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/badge.png', tag: 'nfc-' + (key || (tab || 'x') + '-' + Date.now()), data: { tab, shop, role: S.me.role }, vibrate: [200, 80, 200] };
   try { (swReg || await navigator.serviceWorker?.ready)?.showNotification(title, opts) ?? new Notification(title, opts); }
   catch { try { new Notification(title, opts); } catch {} }
 }
 function notifyBanner() {
   if (!canNotify() || Notification.permission !== 'default' || localStorage.getItem('nfc_notify_skip')) return '';
   return `<div class="banner notify"><span class="big-ico">🔔</span><div class="grow"><b>เปิดการแจ้งเตือน</b><br>
-    <small>${S.me.role === 'seller' ? 'รู้ทันทีเมื่อมีออเดอร์ เรียกเก็บเงิน หรือส่งงาน' : 'รู้ทันทีเมื่ออาหารมา จ่ายเงินแล้ว หรือได้ค่าจ้าง'} แม้สลับไปแอปอื่น</small></div>
+    <small>${S.me.role === 'seller' ? 'รู้ทันทีเมื่อมีออเดอร์ เรียกเก็บเงิน หรือส่งงาน' : 'รู้ทันทีเมื่ออาหารมา จ่ายเงินแล้ว หรือได้ค่าจ้าง'} แม้ปิดแอป</small></div>
     <div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-act="notify-skip">ไว้ก่อน</button><button class="btn sm" data-act="notify-on">เปิด</button></div></div>`;
 }
 
@@ -324,9 +372,9 @@ function notifyChanges() {
     if (w) {
       const ch = st => (S.myAll || []).filter(o => o.status === st && w[o.id] !== st);
       const at = o => o.shop !== S.me.shop ? ` ที่ ${S.shopNames?.[o.shop] || o.shop}` : '';
-      ch('served').forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id}${at(o)} มาแล้ว! ${o.served_at ? 'เก็บเงินอัตโนมัติใน 2 นาที' : 'กด “เรียกเก็บเงิน” ได้เลย'}`, tab: 'myorders', shop: o.shop }));
-      ch('paid').forEach(o => notify({ title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id}${at(o)} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders', shop: o.shop }));
-      ch('cancelled').filter(o => w[o.id] && !tapCancel.has(o.id)).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}${at(o)}`, sound: 'bad', kind: 'bad', tab: 'myorders', shop: o.shop }));
+      ch('served').forEach(o => notify({ key: `o${o.id}-served-b`, title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id}${at(o)} มาแล้ว! ${o.served_at ? 'เก็บเงินอัตโนมัติใน 2 นาที' : 'กด “เรียกเก็บเงิน” ได้เลย'}`, tab: 'myorders', shop: o.shop }));
+      ch('paid').forEach(o => notify({ key: `o${o.id}-paid-b`, title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id}${at(o)} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders', shop: o.shop }));
+      ch('cancelled').filter(o => w[o.id] && !tapCancel.has(o.id)).forEach(o => notify({ key: `o${o.id}-cancelled-b`, title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}${at(o)}`, sound: 'bad', kind: 'bad', tab: 'myorders', shop: o.shop }));
     }
     S.seenMine = snapB;
   }
@@ -337,21 +385,21 @@ function notifyChanges() {
     const changed = st => S.orders.filter(o => o.status === st && was[o.id] !== st);
     if (S.me.role === 'seller') {
       const fresh = changed('ordered').filter(o => !was[o.id]);
-      changed('billing').forEach(o => notify({ title: '🧾 เรียกเก็บเงิน', body: `${o.buyer_name} เรียกเก็บเงิน ${fmt(o.total)} ฿`, sound: 'ching', tab: 'incoming' }));
-      changed('paid').filter(o => was[o.id] && !tapPaid.has(o.id)).forEach(o => notify({ title: '✅ รับเงินอัตโนมัติแล้ว', body: `รับเงิน ${fmt(o.total)} ฿ จาก ${o.buyer_name} (#${o.id}) เข้าร้านแล้ว`, sound: 'ching', tab: 'incoming' }));
-      changed('cancelled').filter(o => was[o.id] && !tapCancel.has(o.id)).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ออเดอร์ #${o.id} ของ ${o.buyer_name} ถูกยกเลิกแล้ว ไม่ต้องทำ`, sound: 'bad', kind: 'bad', tab: 'incoming' }));
-      fresh.forEach(o => notify({ title: '🛎 ออเดอร์ใหม่!', body: `${o.buyer_name}: ${o.items.map(i => `${i.name}×${i.qty}`).join(', ')}`, tab: 'incoming' }));
+      changed('billing').forEach(o => notify({ key: `o${o.id}-billing-s`, title: '🧾 เรียกเก็บเงิน', body: `${o.buyer_name} เรียกเก็บเงิน ${fmt(o.total)} ฿`, sound: 'ching', tab: 'incoming' }));
+      changed('paid').filter(o => was[o.id] && !tapPaid.has(o.id)).forEach(o => notify({ key: `o${o.id}-paid-s`, title: '✅ รับเงินอัตโนมัติแล้ว', body: `รับเงิน ${fmt(o.total)} ฿ จาก ${o.buyer_name} (#${o.id}) เข้าร้านแล้ว`, sound: 'ching', tab: 'incoming' }));
+      changed('cancelled').filter(o => was[o.id] && !tapCancel.has(o.id)).forEach(o => notify({ key: `o${o.id}-cancelled-s`, title: '✖️ ออเดอร์ถูกยกเลิก', body: `ออเดอร์ #${o.id} ของ ${o.buyer_name} ถูกยกเลิกแล้ว ไม่ต้องทำ`, sound: 'bad', kind: 'bad', tab: 'incoming' }));
+      fresh.forEach(o => notify({ key: `o${o.id}-ordered-s`, title: '🛎 ออเดอร์ใหม่!', body: `${o.buyer_name}: ${o.items.map(i => `${i.name}×${i.qty}`).join(', ')}`, tab: 'incoming' }));
     }
   }
   S.seenOrders = snap;
   const tsnap = Object.fromEntries((S.topups || []).map(t => [t.id, t.status]));
   if (S.seenTopups) {
     if (S.me.role === 'seller') {
-      pendingTopups().filter(t => !S.seenTopups[t.id]).forEach(t => notify({ title: '💪 มีงานส่งตรวจ', body: `${t.buyer_name} ทำงานเสร็จ: ${t.note || ''}`, tab: 'incoming' }));
+      pendingTopups().filter(t => !S.seenTopups[t.id]).forEach(t => notify({ key: `t${t.id}-pending`, title: '💪 มีงานส่งตรวจ', body: `${t.buyer_name} ทำงานเสร็จ: ${t.note || ''}`, tab: 'incoming' }));
     } else {
       myTopups().filter(t => t.status !== 'pending' && S.seenTopups[t.id] === 'pending').forEach(t => t.status === 'approved'
-        ? notify({ title: '🎉 ได้ค่าจ้างแล้ว!', body: `ได้ค่าจ้าง ${fmt(t.amount)} ฿ แล้ว! เก่งมาก`, sound: 'ching', tab: 'wallet' })
-        : notify({ title: '💪 ลองอีกทีนะ', body: 'คนขายบอกว่างานยังไม่เสร็จ ลองทำอีกทีนะ 💪', sound: 'bad', kind: 'bad', tab: 'wallet' }));
+        ? notify({ key: `t${t.id}-approved`, title: '🎉 ได้ค่าจ้างแล้ว!', body: `ได้ค่าจ้าง ${fmt(t.amount)} ฿ แล้ว! เก่งมาก`, sound: 'ching', tab: 'wallet' })
+        : notify({ key: `t${t.id}-rejected`, title: '💪 ลองอีกทีนะ', body: 'คนขายบอกว่างานยังไม่เสร็จ ลองทำอีกทีนะ 💪', sound: 'bad', kind: 'bad', tab: 'wallet' }));
     }
   }
   S.seenTopups = tsnap;
@@ -793,7 +841,7 @@ function vWallet() {
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
     ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด'], ['pick-avatar', '📷', 'เปลี่ยนรูป', 'คนขายเห็นตอนสั่ง'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? S.pushOn ? 'เปิดอยู่ · แม้ปิดแอป' : 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1040,7 +1088,7 @@ function vShopInfo() {
     </div>
     ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
              ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เปิดอยู่ · แม้ปิดแอป' : 'เปิดอยู่') : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1269,6 +1317,7 @@ $('#auth-form').addEventListener('submit', async e => {
 $('#btn-logout').onclick = async () => {
   if (!(await ask('ออกจากระบบ?', { ok: 'ออกจากระบบ', danger: true }))) return;
   if (S.me.role === 'seller' && shopLive(S.shop)) await S.store.setOpen(false).catch(() => {});
+  await dropPush();
   await S.store.signOut();
   localStorage.removeItem('nfc_me'); localStorage.removeItem('nfc_device'); localStorage.removeItem('nfc_splash');   // เครื่องนี้ไม่ผูกกับบัญชีเดิมแล้ว
   location.reload();
@@ -1295,7 +1344,7 @@ async function afterAuth() {
   if (S.me.name && S.me.role) {   // ไม่ใช่ครั้งแรก: ข้ามหน้าเริ่มต้น เข้าแอปเลย
     show('v-splash');
     const dog = setTimeout(() => splashStuck('เน็ตช้าหรือเชื่อมต่อไม่ได้'), 12000);   // กันค้างที่หน้าโหลด
-    try { await enter(); clearTimeout(dog); return; }
+    try { await enter(); clearTimeout(dog); if (OPEN.tab) goTo(OPEN.tab, OPEN.shop, OPEN.role); return; }
     catch (e) { clearTimeout(dog); console.warn('enter', e); splashStuck(errMsg(e)); return; }
   }
   show('v-login');   // ครั้งแรก: ตั้งชื่อ รูป แล้วเลือกเปิดร้าน/เป็นคนซื้อ
@@ -1339,7 +1388,9 @@ window.addEventListener('popstate', () => {
   if (Date.now() - lastBackAt < 2000) { exiting = true; history.back(); return; }
   lastBackAt = Date.now(); toast('กดย้อนกลับอีกครั้งเพื่อออกจากแอป'); pushGuard();
 });
-try { history.replaceState({ nfc: 'root' }, ''); } catch {}
+// เปิดจากการแตะแจ้งเตือนตอนแอปปิดอยู่: /?tab=…&shop=…&role=… → ไปหน้านั้นหลังโหลดเสร็จ แล้วเอาออกจากที่อยู่
+const OPEN = Object.fromEntries(new URLSearchParams(location.search));
+try { history.replaceState({ nfc: 'root' }, '', OPEN.tab ? location.pathname : undefined); } catch {}
 pushGuard();
 
 boot();
