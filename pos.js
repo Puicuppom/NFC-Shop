@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.65.1';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.66.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -326,7 +326,7 @@ function notifyChanges() {
       const at = o => o.shop !== S.me.shop ? ` ที่ ${S.shopNames?.[o.shop] || o.shop}` : '';
       ch('served').forEach(o => notify({ title: '🍽 อาหารมาแล้ว!', body: `ออเดอร์ #${o.id}${at(o)} มาแล้ว! ${o.served_at ? 'เก็บเงินอัตโนมัติใน 2 นาที' : 'กด “เรียกเก็บเงิน” ได้เลย'}`, tab: 'myorders', shop: o.shop }));
       ch('paid').forEach(o => notify({ title: '✅ จ่ายเงินแล้ว', body: `จ่ายเงินออเดอร์ #${o.id}${at(o)} แล้ว ขอบคุณค่ะ`, sound: 'ching', tab: 'myorders', shop: o.shop }));
-      ch('cancelled').filter(o => w[o.id]).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}${at(o)}`, sound: 'bad', kind: 'bad', tab: 'myorders', shop: o.shop }));
+      ch('cancelled').filter(o => w[o.id] && !tapCancel.has(o.id)).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ร้านยกเลิกออเดอร์ #${o.id}${at(o)}`, sound: 'bad', kind: 'bad', tab: 'myorders', shop: o.shop }));
     }
     S.seenMine = snapB;
   }
@@ -339,6 +339,7 @@ function notifyChanges() {
       const fresh = changed('ordered').filter(o => !was[o.id]);
       changed('billing').forEach(o => notify({ title: '🧾 เรียกเก็บเงิน', body: `${o.buyer_name} เรียกเก็บเงิน ${fmt(o.total)} ฿`, sound: 'ching', tab: 'incoming' }));
       changed('paid').filter(o => was[o.id] && !tapPaid.has(o.id)).forEach(o => notify({ title: '✅ รับเงินอัตโนมัติแล้ว', body: `รับเงิน ${fmt(o.total)} ฿ จาก ${o.buyer_name} (#${o.id}) เข้าร้านแล้ว`, sound: 'ching', tab: 'incoming' }));
+      changed('cancelled').filter(o => was[o.id] && !tapCancel.has(o.id)).forEach(o => notify({ title: '✖️ ออเดอร์ถูกยกเลิก', body: `ออเดอร์ #${o.id} ของ ${o.buyer_name} ถูกยกเลิกแล้ว ไม่ต้องทำ`, sound: 'bad', kind: 'bad', tab: 'incoming' }));
       fresh.forEach(o => notify({ title: '🛎 ออเดอร์ใหม่!', body: `${o.buyer_name}: ${o.items.map(i => `${i.name}×${i.qty}`).join(', ')}`, tab: 'incoming' }));
     }
   }
@@ -358,7 +359,7 @@ function notifyChanges() {
 
 /* ---------------- เก็บเงินอัตโนมัติหลังเสิร์ฟ 2 นาที ---------------- */
 // ฐานข้อมูลเป็นคนตัดสินเวลาและตัดเงิน แอปแค่เรียกเมื่อครบเวลา (ฝั่งไหนเปิดอยู่ก็เรียกได้ ปิดทั้งคู่ → เก็บตอนเปิดครั้งถัดไป)
-const tapPaid = new Set(), autoNext = new Map(), autoPoor = new Set();
+const tapPaid = new Set(), tapCancel = new Set(), autoNext = new Map(), autoPoor = new Set();
 let autoBusy = false;
 const dueAt = o => o.served_at && (o.status === 'served' || o.status === 'billing') ? new Date(o.served_at).getTime() + AUTO_PAY_MS : 0;
 function dueText(o) {   // ตัวเลขนับถอยหลังเติมทีหลังใน paintDue → HTML คงเดิม จอไม่วาดใหม่ทุกวินาที
@@ -718,7 +719,7 @@ function vMyOrders() {
   if (!mine.length) return `${notifyBanner()}<div class="empty"><div class="big">🧾</div>ยังไม่มีออเดอร์ที่ร้านนี้<br><button class="btn sm" data-act="go-menu">ไปดูเมนู</button></div>`;
   const unpaid = myUnpaid(), active = mine.filter(o => UNPAID.includes(o.status)), done = mine.filter(o => !UNPAID.includes(o.status));
   const act = o => o.status === 'served' ? `<button class="btn sm green grow" data-bill="${o.id}">เรียกเก็บเงิน ${fmt(o.total)} ฿</button>`
-    : o.status === 'ordered' ? `<small class="muted grow">🍳 คนขายกำลังทำ…</small>`
+    : o.status === 'ordered' ? `<small class="muted grow">🍳 คนขายกำลังทำ…</small><button class="btn sm ghost" data-mycancel="${o.id}">ยกเลิก</button>`
     : o.status === 'billing' ? `<small class="muted grow">⏳ รอคนขายยืนยันรับเงิน</small>` : '';
   return `${notifyBanner()}
     ${unpaid ? `<div class="strip"><span>ยังไม่ได้จ่าย <b>${fmt(unpaid)} ฿</b></span><small class="muted">👛 ${fmt(myWallet()?.balance)} ฿</small></div>` : ''}
@@ -1116,8 +1117,12 @@ document.addEventListener('click', async e => {
     try { await S.store.decideTopup(+(d.approve || d.deny), !!d.approve); if (d.approve) { sfx.ching(); toast('✅ จ่ายค่าจ้างแล้ว เงินเข้า Wallet ลูกค้า', 'good'); } else toast('ส่งกลับให้ทำใหม่แล้ว'); await refresh(); }
     catch (err) { toast(errMsg(err), 'bad'); } return;
   }
-  if (d.serve) { await S.store.setOrderStatus(+d.serve, 'served'); sfx.bell(); return refresh(); }
-  if (d.bill) { await S.store.setOrderStatus(+d.bill, 'billing'); sfx.tap(); toast('🧾 เรียกเก็บเงินแล้ว รอคนขายยืนยันนะ'); return refresh(); }
+  if (d.serve) {
+    if (await S.store.setOrderStatus(+d.serve, 'served')) sfx.bell();
+    else { sfx.bad(); toast(`ออเดอร์ #${d.serve} เปลี่ยนสถานะไปแล้ว ไม่ได้เสิร์ฟ`, 'bad'); }
+    return refresh();
+  }
+  if (d.bill) { if (await S.store.setOrderStatus(+d.bill, 'billing')) { sfx.tap(); toast('🧾 เรียกเก็บเงินแล้ว รอคนขายยืนยันนะ'); } return refresh(); }
   if (d.confirm) {
     tapPaid.add(+d.confirm);
     try { await S.store.confirmPayment(+d.confirm); sfx.ching(); toast('✅ รับเงินแล้ว เงินเข้าลิ้นชักร้าน', 'good'); }
@@ -1126,7 +1131,18 @@ document.addEventListener('click', async e => {
   }
   if (d.cancel) {
     if (!(await ask(`ยกเลิกออเดอร์ #${d.cancel}?<br><small>ยังไม่ได้เก็บเงิน ลูกค้าจะได้รับแจ้ง</small>`, { ok: 'ยกเลิกออเดอร์', cancel: 'ไม่ยกเลิก', danger: true }))) return;
+    tapCancel.add(+d.cancel);
     await S.store.cancelOrder(+d.cancel); toast('ยกเลิกออเดอร์แล้ว'); return refresh();
+  }
+  if (d.mycancel) {   // ลูกค้ายกเลิกเอง ก่อนร้านเสิร์ฟ
+    const id = +d.mycancel;
+    if (!(await ask(`ยกเลิกออเดอร์ #${id}?<br><small>ยังไม่ได้ตัดเงิน ร้านจะได้รับแจ้ง</small>`, { ok: 'ยกเลิกออเดอร์', cancel: 'ไม่ยกเลิก', danger: true }))) return;
+    tapCancel.add(id);
+    try {
+      if (await S.store.buyerCancelOrder(id) === 'cancelled') toast('ยกเลิกออเดอร์แล้ว');
+      else { tapCancel.delete(id); sfx.bad(); toast('ร้านเสิร์ฟแล้ว ยกเลิกไม่ได้', 'bad'); }
+    } catch (err) { tapCancel.delete(id); sfx.bad(); toast(errMsg(err), 'bad'); }
+    return refresh();
   }
   if (d.avail) { const p = product(+d.avail); await S.store.upsertProduct({ id: p.id, available: !p.available }); return refresh(); }
   if (d.edit) return productSheet(product(+d.edit));

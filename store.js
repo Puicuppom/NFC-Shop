@@ -20,6 +20,7 @@ export const DAILY_AMOUNT = 100;
 export const bkkToday = () => new Date(Date.now() + (7 - 8) * 3600e3).toISOString().slice(0, 10);
 export const AUTO_PAY_MS = 2 * 60 * 1000;   // เสิร์ฟครบเท่านี้ → เก็บเงินอัตโนมัติ (ต้องตรงกับ nfc_auto_pay ใน SQL อัปเดต 19)
 export const UNPAID = ['ordered', 'served', 'billing'];
+const PREV_STATUS = { served: 'ordered', billing: 'served' };
 // เวลาไทยตอนนี้เป็น "HH:MM"
 export const bkkHM = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace('24:', '00:');
 const hm = t => String(t || '').slice(0, 5);
@@ -135,7 +136,12 @@ class LocalStore {
   }
   async listOrders() { return this.db().orders.filter(o => o.shop === this.shop).sort((a, b) => b.id - a.id).slice(0, 200); }
   async listMyOrders(buyerId) { return this.db().orders.filter(o => o.buyer_id === buyerId).sort((a, b) => b.id - a.id).slice(0, 60); }
-  async setOrderStatus(id, status) { const db = this.db(); const o = db.orders.find(x => x.id === id); if (status === 'served' && o.status === 'ordered') o.served_at = nowIso(); o.status = status; this.write(db); }
+  async setOrderStatus(id, status) {   // คืน false = สถานะเปลี่ยนไปก่อนแล้ว (เช่น ลูกค้าเพิ่งยกเลิก)
+    const db = this.db(); const o = db.orders.find(x => x.id === id);
+    if (o?.status !== PREV_STATUS[status]) return false;
+    if (status === 'served') o.served_at = nowIso();
+    o.status = status; this.write(db); return true;
+  }
   async autoPay(id) {   // ผลลัพธ์เหมือน nfc_auto_pay: 0 = จบแล้ว · >0 = เหลือกี่วินาที · -1 = เงินไม่พอ
     const db = this.db(), o = db.orders.find(x => x.id === id);
     if (!o?.served_at || !['served', 'billing'].includes(o.status)) return 0;
@@ -150,6 +156,12 @@ class LocalStore {
     const db = this.db();
     const o = db.orders.find(x => x.id === id);
     if (o && UNPAID.includes(o.status)) { o.status = 'cancelled'; this.write(db); }
+  }
+  // ลูกค้ายกเลิกเอง: ได้เฉพาะตอนร้านยังไม่เสิร์ฟ · คืนสถานะล่าสุด ('cancelled' = ยกเลิกสำเร็จ)
+  async buyerCancelOrder(id) {
+    const db = this.db(), o = db.orders.find(x => x.id === id);
+    if (o?.status === 'ordered') { o.status = 'cancelled'; this.write(db); }
+    return o?.status;
   }
   async claimDaily(walletId) {
     const db = this.db();
@@ -440,9 +452,19 @@ class SupaStore {
   async listOrders() { return this.ok(await this.sb.from('nfc_orders').select('*').eq('shop', this.shop).order('id', { ascending: false }).limit(120)); }
   // ออเดอร์ของคนซื้อทุกร้าน (ไว้แจ้งเตือนแม้ไม่ได้อยู่ในร้านนั้น)
   async listMyOrders(buyerId) { const cols = 'id,shop,buyer_id,status,total,created_at'; return await this.sel('nfc_orders', [cols + ',served_at', cols], q => q.eq('buyer_id', buyerId).order('id', { ascending: false }).limit(60)) || []; }
-  async setOrderStatus(id, status) { this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id)); }
+  // เปลี่ยนเฉพาะเมื่อยังอยู่ขั้นก่อนหน้า · คืน false = สถานะเปลี่ยนไปก่อนแล้ว (เช่น ลูกค้าเพิ่งยกเลิก)
+  async setOrderStatus(id, status) { return this.ok(await this.sb.from('nfc_orders').update({ status }).eq('id', id).eq('status', PREV_STATUS[status]).select('id')).length > 0; }
   async autoPay(id) { return this.ok(await this.sb.rpc('nfc_auto_pay', { p_id: id })); }
   async cancelOrder(id) { this.ok(await this.sb.rpc('nfc_cancel_order', { p_id: id })); }
+  async buyerCancelOrder(id) {
+    const r = await this.sb.rpc('nfc_buyer_cancel_order', { p_id: id });
+    if (!r.error || !/could not find the function|does not exist|schema cache/i.test(r.error.message)) return this.ok(r);
+    // ยังไม่ได้รัน SQL อัปเดต 20: เช็กสถานะล่าสุดก่อน แล้วใช้คำสั่งยกเลิกเดิม
+    const o = this.ok(await this.sb.from('nfc_orders').select('status').eq('id', id).maybeSingle());
+    if (o?.status !== 'ordered') return o?.status;
+    await this.cancelOrder(id);
+    return 'cancelled';
+  }
   async listJobs() { return this.ok(await this.sb.from('nfc_jobs').select('*').eq('shop', this.shop).eq('active', true).order('id')); }
   async upsertJob(j) {
     const { id, created_at, ...row } = j;
