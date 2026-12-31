@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.68.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.68.1';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -841,7 +841,7 @@ function vWallet() {
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
     ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด'], ['pick-avatar', '📷', 'เปลี่ยนรูป', 'คนขายเห็นตอนสั่ง'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? S.pushOn ? 'เปิดอยู่ · แม้ปิดแอป' : 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1088,7 +1088,7 @@ function vShopInfo() {
     </div>
     ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
              ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เปิดอยู่ · แม้ปิดแอป' : 'เปิดอยู่') : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่') : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
