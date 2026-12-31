@@ -306,7 +306,7 @@ async function notify({ title, body, sound = 'bell', kind = 'good', tab, silent,
     toast(body, kind);
   }
   if (!notifyOn() || (!silent && document.visibilityState === 'visible' && document.hasFocus())) return;
-  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/favicon.png', tag: 'nfc-' + (tab || 'x') + '-' + Date.now(), data: { tab, shop }, vibrate: [200, 80, 200] };
+  const opts = { body, icon: S.shop?.logo || 'assets/icon-192.png', badge: 'assets/badge.png', tag: 'nfc-' + (tab || 'x') + '-' + Date.now(), data: { tab, shop }, vibrate: [200, 80, 200] };
   try { (swReg || await navigator.serviceWorker?.ready)?.showNotification(title, opts) ?? new Notification(title, opts); }
   catch { try { new Notification(title, opts); } catch {} }
 }
