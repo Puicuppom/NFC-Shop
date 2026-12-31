@@ -806,7 +806,8 @@ main:has(+ #tabs:empty) { padding-bottom: calc(16px + env(safe-area-inset-bottom
 .qrcard img { width: 100%; aspect-ratio: 1; border-radius: 14px; background: #fff; display: block; }
 .qrcard span { font-weight: 600; }
 .qrnote { text-align: center; font-size: 13px; margin: 12px 0; }
-@media (max-width: 599px) { .tiles .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+.share-btn { flex: none; margin-left: auto; position: relative; z-index: 1; }
+.hello-btns { display: flex; gap: 6px; flex: none; }
 body.inst { overflow: auto; display: flex; padding: 16px; min-height: 100dvh; height: auto; }
 main.inst-card { flex: none; width: min(400px, 100%); margin: auto; padding: 20px !important; text-align: center; overflow: visible; }
 .inst-logo { width: 96px; height: 96px; border-radius: 24px; }
