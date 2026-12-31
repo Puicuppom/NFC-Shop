@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.65.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.65.1';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -612,7 +612,7 @@ function vShops() {
         <div class="body"><b>${esc(sh.name || sh.code)}</b>
           ${by[sh.code] ? orderTag(by[sh.code]) : `<small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small>`}</div>
         ${open ? `<span class="openpill">🟢 เปิด${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)}</small>` : ''}</span>` : '<span class="closedpill">🔴 ปิด</span>'}</button>`;
-  return `<div class="hello-row"><p class="hello">สวัสดี ${esc(S.me.name)} 👋 · 👛 ${fmt(myWallet()?.balance)} ฿</p><span class="hello-btns"><button class="btn sm soft share-btn" data-act="share-app" aria-label="แชร์แอป">📤 แชร์</button><button class="btn sm soft" data-act="my-shop">🧑‍🍳 ร้านของฉัน</button></span></div>
+  return `<div class="hello-row"><p class="hello">สวัสดี ${esc(S.me.name)} 👋 · 👛 ${fmt(myWallet()?.balance)} ฿</p><button class="btn sm soft" data-act="my-shop">🧑‍🍳 ร้านของฉัน</button></div>
     <h4 class="shops-h">🏪 ร้านที่เปิดอยู่ <span class="count">${shops.length}</span></h4>
     ${shops.length ? `<div class="list">${shops.map(sh => card(sh, true)).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}
@@ -787,7 +787,7 @@ function tiles(list) {
 function vWallet() {
   const w = myWallet();
   return `<div class="wcard">
-      <div class="who big"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div><b>${esc(S.me.name)}</b><br><small>NFC Wallet · เงินจำลอง</small></div><button class="btn sm soft share-btn" data-act="share-app">📤 แชร์แอป</button></div>
+      <div class="who big"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div><b>${esc(S.me.name)}</b><br><small>NFC Wallet · เงินจำลอง</small></div></div>
       <div class="lbl">ยอดเงินคงเหลือ</div><div class="bal">${fmt(w?.balance)} ฿</div>
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
@@ -1030,19 +1030,14 @@ function shopStats() {
 const customers = () => S.wallets.filter(w => w.role === 'buyer' && w.id !== buyerWalletId(deviceId));
 function vShopInfo() {
   const till = myWallet(), st = shopStats();
-  return `<div class="shophero">
-      <img src="${S.shop.logo || 'assets/icon-192.png'}" alt="">
-      <div class="grow"><b>${esc(S.shop.name)}</b><small>${shopLive(S.shop) ? '🟢 เปิดอยู่' : '🔴 ปิดอยู่'}${S.shop.sched_on ? ' · ⏰ ' + schedText(S.shop) : ''}</small></div>
-      <button class="btn sm soft share-btn" data-act="share-app">📤 แชร์แอป</button>
-    </div>
-    <div class="wcard slim"><div><div class="lbl">เงินในลิ้นชักร้าน</div><div class="bal">${fmt(till?.balance)} ฿</div></div>
+  return `<div class="wcard slim"><div><div class="lbl">เงินในลิ้นชักร้าน</div><div class="bal">${fmt(till?.balance)} ฿</div></div>
       <button class="btn sm ghost" data-act="withdraw" ${till?.balance > 0 ? '' : 'disabled'}>💸 ถอน</button></div>
     <div class="stats mini">
       <div class="stat"><small>ขายวันนี้</small><b>${fmt(st.sales)} ฿</b></div>
       <div class="stat"><small>ออเดอร์</small><b>${st.count}</b></div>
       <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
-    ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', 'เวลาเปิด-ปิด', S.shop.sched_on ? schedText(S.shop) : 'กดเปิดเอง'],
+    ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
              ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
              [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
