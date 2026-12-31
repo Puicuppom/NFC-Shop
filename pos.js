@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.62.1';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.64.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -792,7 +792,7 @@ function vWallet() {
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
     ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด'], ['pick-avatar', '📷', 'เปลี่ยนรูป', 'คนขายเห็นตอนสั่ง'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')], ['share-app', '📤', 'แชร์แอป', 'QR · ลิงก์']])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1043,7 +1043,7 @@ function vShopInfo() {
     </div>
     ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', 'เวลาเปิด-ปิด', S.shop.sched_on ? schedText(S.shop) : 'กดเปิดเอง'],
              ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
+             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? 'เปิดอยู่' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿'], ['share-app', '📤', 'แชร์แอป', 'QR · ลิงก์']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1168,6 +1168,9 @@ document.addEventListener('click', async e => {
     case 'notify-test': return notify({ title: '🔔 ทดสอบแจ้งเตือน', body: 'แจ้งเตือนทำงานปกติ 👍', silent: false });
     case 'notify-skip': localStorage.setItem('nfc_notify_skip', '1'); return render();
     case 'profile': return profileSheet();
+    case 'share-app': return shareSheet();
+    case 'share-send': return shareApp();
+    case 'share-copy': return copyShare();
     case 'pf-avatar': S.pickFor = 'avatar'; return $('#file-pick').click();
     case 'pf-save': {
       const name = $('#pf-name').value.trim();
@@ -1576,4 +1579,23 @@ function profileSheet() {
     <p class="muted" style="font-size:13px;margin-top:-4px">ใช้เป็นชื่อลูกค้าตอนสั่งของ และชื่อเจ้าของร้าน${S.me.role === 'seller' ? ` · ชื่อร้าน “${esc(S.shop?.name || '')}” แก้ที่ <b>ข้อมูลร้าน</b>` : ''}</p>
     <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="pf-save">💾 บันทึก</button></div>
     <div class="pf-links">${S.store?.mode === 'cloud' ? '<button class="linkbtn" data-act="pf-logout">🚪 ออกจากระบบ</button>' : ''}</div>`);
+}
+
+/* ================= แชร์แอป (v1.64): การ์ด QR + ลิงก์ที่เปิดด้วยเบราว์เซอร์ตาม OS ================= */
+// openExternalBrowser=1 = บอก LINE ให้เปิดเบราว์เซอร์นอกแอป · ลิงก์นี้ต้องตรงกับใน assets/share-qr.svg
+const SHARE_URL = 'https://nfc-shop-sigma.vercel.app/install?openExternalBrowser=1';
+function shareSheet() {
+  openSheet(`<h2>📤 แชร์แอป</h2>
+    <a class="qrcard" href="/install" target="_blank" rel="noopener"><b>NFC</b><img src="assets/share-qr.svg" alt="QR เปิดแอป NFC"><span>สแกน หรือแตะการ์ดเพื่อเปิด</span></a>
+    <p class="muted qrnote">Android เปิดด้วย Chrome · iPhone เปิดด้วย Safari</p>
+    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn ghost grow" data-act="share-copy">คัดลอกลิงก์</button><button class="btn grow" data-act="share-send">ส่งลิงก์</button></div>`);
+}
+async function copyShare() {
+  try { await navigator.clipboard.writeText(SHARE_URL); toast('คัดลอกลิงก์แล้ว ✅', 'good'); }
+  catch { toast('คัดลอกไม่ได้ ให้สแกน QR แทน', 'bad'); }
+}
+async function shareApp() {
+  if (!navigator.share) return copyShare();
+  try { await navigator.share({ title: 'NFC – ร้านจำลอง', url: SHARE_URL }); }
+  catch (e) { if (e.name !== 'AbortError') copyShare(); }
 }

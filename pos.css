@@ -798,3 +798,24 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)) !important; }
 /* หน้าเลือกร้านไม่มีแท็บ → ซ่อนแถบล่าง และไม่ต้องเผื่อที่ว่างให้แถบ (v1.61.1) */
 #tabs.tabs:empty { display: none; }
 main:has(+ #tabs:empty) { padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important; }
+
+/* แชร์แอป (v1.64) */
+.qrcard { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(300px, 100%); margin: 0 auto; padding: 14px; border-radius: 22px; background: var(--red); color: #fff; text-decoration: none; box-shadow: 0 4px 0 var(--red-d); }
+.qrcard:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--red-d); }
+.qrcard b { font-size: 26px; line-height: 1; letter-spacing: 4px; }
+.qrcard img { width: 100%; aspect-ratio: 1; border-radius: 14px; background: #fff; display: block; }
+.qrcard span { font-weight: 600; }
+.qrnote { text-align: center; font-size: 13px; margin: 12px 0; }
+@media (max-width: 599px) { .tiles .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
+body.inst { overflow: auto; display: flex; padding: 16px; min-height: 100dvh; height: auto; }
+main.inst-card { flex: none; width: min(400px, 100%); margin: auto; padding: 20px !important; text-align: center; overflow: visible; }
+.inst-logo { width: 96px; height: 96px; border-radius: 24px; }
+.inst-card h1 { margin: 4px 0 0; font-size: 34px; line-height: 1.1; color: var(--red); letter-spacing: 3px; }
+.inst-card #msg { margin: 4px 0 16px; }
+.inst-card a.btn { text-decoration: none; }
+.inst-card [hidden] { display: none !important; }
+.inst-qr { width: min(240px, 100%); display: block; margin: 0 auto 14px; }
+.inst-steps { text-align: left; margin: 0 0 16px; padding: 12px 14px 12px 34px; background: var(--cream); border-radius: 14px; }
+.inst-steps li + li { margin-top: 8px; }
+.inst-steps small { color: var(--muted); }
+.ios-share { display: inline-block; width: 18px; height: 20px; vertical-align: -4px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 20' fill='none' stroke='%233b6fd1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 12V2M5.5 5 9 1.5 12.500 5M5 8H2.500v10.500h13V8H13'/%3E%3C/svg%3E") center/contain no-repeat; }
