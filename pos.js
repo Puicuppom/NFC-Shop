@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.62.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.62.1';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -635,9 +635,11 @@ function vMenu() {
 }
 const isWide = () => window.matchMedia('(min-width: 1000px)').matches;
 const myUnpaid = () => S.orders.filter(o => o.buyer_id === myWalletId() && UNPAID.includes(o.status)).reduce((a, o) => a + o.total, 0);
+// ยอดค้างจ่ายทุกร้าน: Wallet ใบเดียวใช้ทุกร้าน จึงต้องหักทั้งหมดก่อนให้สั่งเพิ่ม (กติกาเดียวกับฐานข้อมูล)
+const myUnpaidAll = () => [...new Map([...S.orders, ...(S.myAll || [])].filter(o => o.buyer_id === myWalletId()).map(o => [o.id, o])).values()].filter(o => UNPAID.includes(o.status)).reduce((a, o) => a + o.total, 0);
 function cartContent(inline) {
   const lines = Object.entries(S.cart).filter(([, q]) => q > 0);
-  const total = cartTotal(S.cart), bal = myWallet()?.balance || 0, unpaid = myUnpaid(), after = bal - unpaid - total;
+  const total = cartTotal(S.cart), bal = myWallet()?.balance || 0, unpaid = myUnpaidAll(), after = bal - unpaid - total;
   if (inline && !lines.length) return `<b>🛒 ตะกร้าของฉัน</b><p class="muted">แตะเมนูทางซ้ายเพื่อใส่ตะกร้า</p>
     <div class="row"><span class="grow">👛 เงินใน Wallet</span><b>${fmt(bal)} ฿</b></div>`;
   return `${inline ? '<b>🛒 ตะกร้าของฉัน</b>' : '<h2>🛒 ตะกร้าของฉัน</h2>'}
@@ -655,7 +657,7 @@ function cartContent(inline) {
       ${inline ? '<button class="btn ghost" data-act="clear-cart">ล้าง</button>' : '<button class="btn ghost" data-act="close">เลือกต่อ</button>'}
       <button class="btn green grow" data-act="pay" ${after < 0 || !lines.length || !shopLive(S.shop) ? 'disabled' : ''}>สั่งเลย</button>
     </div>
-    <p class="muted" style="font-size:13px;text-align:center">ยังไม่ตัดเงินตอนนี้ · จ่ายตอนกด “เรียกเก็บเงิน”</p>`;
+    <p class="muted" style="font-size:13px;text-align:center">ยังไม่ตัดเงินตอนนี้ · จ่ายหลังอาหารมาแล้ว</p>`;
 }
 function cartSheet() { openSheet(cartContent(false)); }
 async function payCart() {
@@ -665,7 +667,7 @@ async function payCart() {
   });
   const total = items.reduce((s, i) => s + i.price * i.qty, 0);
   const list = items.map(i => `<div class="ask-line"><span>${esc(i.name)} ×${i.qty}</span><b>${fmt(i.price * i.qty)} ฿</b></div>`).join('');
-  if (!(await ask(`${list}<div class="ask-line total"><span>รวม</span><b>${fmt(total)} ฿</b></div><small>ยังไม่ตัดเงิน จ่ายตอนกด “เรียกเก็บเงิน”</small>`,
+  if (!(await ask(`${list}<div class="ask-line total"><span>รวม</span><b>${fmt(total)} ฿</b></div><small>ยังไม่ตัดเงิน จ่ายหลังอาหารมาแล้ว</small>`,
     { title: 'ยืนยันการสั่ง', ok: 'สั่งเลย', cancel: 'แก้ไข' }))) return;
   S.paying = true;
   try {
