@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.66.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.67.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
