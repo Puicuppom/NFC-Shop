@@ -94,6 +94,10 @@ function errMsg(e) {
   if (m.includes('OWN_SHOP')) return 'ซื้อของร้านตัวเองไม่ได้นะ 🙅';
   if (m.includes('NOT_BILLING')) return 'ลูกค้ายังไม่ได้กดเรียกเก็บเงิน';
   if (m.includes('PRICE_CHANGED')) return 'เมนูหรือราคาเพิ่งเปลี่ยน ลองสั่งใหม่อีกครั้ง';
+  if (m.includes('NOT_ADMIN')) return 'เฉพาะผู้ดูแลเท่านั้น';
+  if (m.includes('NO_USER')) return 'ไม่พบสมาชิกนี้ อาจถูกลบไปแล้ว';
+  if (m.includes('IS_ADMIN')) return 'บัญชีผู้ดูแลลบไม่ได้';
+  if (m.includes('HAS_OTHER_DATA')) return 'ลบไม่ได้ เพราะมีข้อมูลใน ' + m.split('HAS_OTHER_DATA:')[1].trim();
   if (/NOT_YOURS|row-level security/i.test(m)) return 'ทำได้เฉพาะร้านและบัญชีของตัวเอง';
   return 'เกิดข้อผิดพลาด: ' + m;
 }
@@ -1147,6 +1151,8 @@ document.addEventListener('click', async e => {
     return;
   }
   if (d.wdset) { $('#wd-amt').value = d.wdset; return; }
+  if (d.user) return userSheet(S.users?.[+d.user]);
+  if (d.deluser) return deleteUser(t);
   if (d.job) return jobSheet(S.jobs.find(j => j.id === +d.job));
   if (d.sendjob) {
     try {
@@ -1230,6 +1236,8 @@ document.addEventListener('click', async e => {
     case 'notify-test': return notify({ title: '🔔 ทดสอบแจ้งเตือน', body: 'แจ้งเตือนทำงานปกติ 👍', silent: false });
     case 'notify-skip': localStorage.setItem('nfc_notify_skip', '1'); return render();
     case 'profile': return profileSheet();
+    case 'settings': return settingsSheet();
+    case 'sheet-users': return usersSheet();
     case 'share-app': return shareSheet();
     case 'share-send': return shareApp();
     case 'share-copy': return copyShare();
@@ -1304,6 +1312,12 @@ window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTi
 /* ---------------- auth + boot ---------------- */
 function show(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); }
 let signupMode = false, signupOk = false;
+function showPass(on) {   // ปุ่มตา: ดู/ซ่อนรหัสผ่าน
+  $('#auth-pass').type = on ? 'text' : 'password';
+  $('#auth-eye').textContent = on ? '🙈' : '👁️';
+  $('#auth-eye').setAttribute('aria-label', on ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน');
+}
+$('#auth-eye').onclick = () => showPass($('#auth-pass').type === 'password');
 function authMode(signup) {
   signupMode = signup;
   $('#auth-title').textContent = $('#auth-btn').textContent = signup ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ';
@@ -1338,7 +1352,7 @@ $('#auth-form').addEventListener('submit', async e => {
   btn.disabled = $('#auth-toggle').disabled = true; say(signupMode ? 'กำลังสมัคร…' : 'กำลังเข้าสู่ระบบ…');
   try {
     const r = signupMode ? await S.store.signUp(email, pass) : (await S.store.signIn(email, pass), 'in');
-    if (r === 'in') { $('#auth-pass').value = ''; say(''); afterAuth(); }
+    if (r === 'in') { $('#auth-pass').value = ''; showPass(false); say(''); afterAuth(); }
     else if (r === 'exists') { authMode(false); say('อีเมลนี้มีบัญชีแล้ว เข้าสู่ระบบด้วยรหัสผ่านเดิมได้เลย'); }
     else { authMode(false); say(`ส่งลิงก์ยืนยันไปที่ ${email} แล้ว กดลิงก์ในอีเมลเพื่อเริ่มใช้งาน`); }
   } catch (err) { say(authErr(err)); shake($('#auth-form')); }
@@ -1373,6 +1387,7 @@ async function afterAuth() {
     }   // ยังไม่ได้รัน SQL อัปเดต 16 → ใช้แบบผูกกับเครื่องไปก่อน
   }
   $('#btn-logout').hidden = S.store.mode !== 'cloud';
+  S.isAdmin = false; S.store.isAdmin?.().then(v => { S.isAdmin = v; }).catch(() => {});   // ปุ่มจัดการสมาชิกในตั้งค่า
   // เปิดแอปทุกครั้ง: เข้าร้านตัวเอง (โหมดคนขาย) ก่อนเสมอ
   if (S.me.name) { S.me.role = 'seller'; S.me.shop = mySellerShop(); saveMe(); }
   if (S.me.name && S.me.role) {   // ไม่ใช่ครั้งแรก: ข้ามหน้าเริ่มต้น เข้าแอปเลย
@@ -1681,7 +1696,51 @@ function profileSheet() {
     <label class="field"><span>ชื่อของฉัน (ชื่อคน)</span><input id="pf-name" maxlength="20" value="${esc(S.me.name || '')}" placeholder="เช่น น้องปุ้ย" /></label>
     <p class="muted" style="font-size:13px;margin-top:-4px">ใช้เป็นชื่อลูกค้าตอนสั่งของ และชื่อเจ้าของร้าน${S.me.role === 'seller' ? ` · ชื่อร้าน “${esc(S.shop?.name || '')}” แก้ที่ <b>ข้อมูลร้าน</b>` : ''}</p>
     <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="pf-save">💾 บันทึก</button></div>
-    <div class="pf-links">${S.store?.mode === 'cloud' ? '<button class="linkbtn" data-act="pf-logout">🚪 ออกจากระบบ</button>' : ''}</div>`);
+`);
+}
+
+/* ================= ตั้งค่า (v1.70): ปุ่ม ⚙️ บนหัวแอป ================= */
+function settingsSheet() {
+  const row = (act, ico, label, sub) => `<button class="item urow" data-act="${act}"><span class="set-ico">${ico}</span><div class="body"><b>${label}</b><small>${sub}</small></div><span class="muted">›</span></button>`;
+  openSheet(`<h2>⚙️ ตั้งค่า</h2><div class="list">
+    ${S.isAdmin ? row('sheet-users', '🛡️', 'จัดการสมาชิก', 'ดูรายชื่อและลบบัญชี · เห็นเฉพาะผู้ดูแล') : ''}
+    ${row('share-app', '📤', 'แชร์แอป', 'QR และลิงก์ให้เพื่อน')}
+    ${S.store?.mode === 'cloud' ? row('pf-logout', '🚪', 'ออกจากระบบ', 'กลับไปหน้าเข้าสู่ระบบ') : ''}</div>
+    <p class="ver">${verText()}</p>
+    <button class="btn ghost block" data-act="close">ปิด</button>`);
+}
+
+/* ================= จัดการสมาชิก (v1.70): เฉพาะผู้ดูแล · ต้องรัน SQL อัปเดต 31 ================= */
+const dayText = t => t ? new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '-';
+const userTitle = u => esc(u.shop || u.name || 'ยังไม่มีร้าน');
+async function usersSheet() {
+  const head = n => `<h2>🛡️ สมาชิก${n === undefined ? '' : ` (${n})`}</h2>`, foot = '<button class="btn ghost block" style="margin-top:12px" data-act="settings">กลับ</button>';
+  openSheet(`${head()}<p class="muted" id="users-wait">กำลังโหลด…</p>${foot}`);
+  const here = () => $('#users-wait') && $('#overlay').classList.contains('on');   // ปิดหรือไปหน้าอื่นระหว่างรอ → ไม่เด้งกลับมา
+  try {
+    S.users = await S.store.adminUsers();
+    if (!here()) return;
+    openSheet(`${head(S.users.length)}<div class="list">${S.users.map((u, i) => `<button class="item urow" data-user="${i}"><div class="body"><b>${userTitle(u)}${u.me ? ' <small>(คุณ)</small>' : ''}</b>
+      <small>${esc(u.email || 'ไม่มีอีเมล')}</small><small>👛 ${fmt(u.wallet)} ฿ · ${u.orders} ออเดอร์ · สมัคร ${dayText(u.created_at)}</small></div><span class="muted">›</span></button>`).join('')}</div>${foot}`);
+  } catch (err) { if (here()) $('#users-wait').textContent = errMsg(err); }
+}
+function userSheet(u) {
+  if (!u) return;
+  const row = (k, v) => `<div class="urow-line"><span>${k}</span><b>${v}</b></div>`;
+  const lock = u.me || u.admin ? 'บัญชีผู้ดูแลลบไม่ได้' : u.other.length ? `ลบไม่ได้ เพราะมีข้อมูลใน ${u.other.map(esc).join(', ')}` : '';
+  openSheet(`<h2>${userTitle(u)}</h2>
+    <p class="muted" style="overflow-wrap:anywhere">${esc(u.email || 'ไม่มีอีเมล')}</p>
+    <div class="ubox">${row('ร้าน', u.shop ? `${esc(u.shop)} · ${u.menus} เมนู` : 'ไม่มี')}${row('Wallet', fmt(u.wallet) + ' ฿')}${row('ลิ้นชักร้าน', fmt(u.till) + ' ฿')}
+      ${row('ออเดอร์', u.orders + (u.open ? ` (ค้าง ${u.open})` : ''))}${row('เข้าระบบล่าสุด', dayText(u.last_at))}${u.access.length ? row('มีชื่อใน app_access', u.access.map(esc).join(', ')) : ''}</div>
+    ${lock ? `<p class="muted">🔒 ${lock}</p>` : `<p class="muted" style="font-size:13px">ลบแล้วบัญชี ร้าน เมนู รูป และ Wallet จะหายถาวร และใช้บัญชีนี้กับแอปอื่นไม่ได้ · ออเดอร์ที่ทำกับคนอื่นยังอยู่${u.open ? ' ออเดอร์ที่ค้างจะถูกยกเลิก' : ''}</p>`}
+    <div class="row"><button class="btn ghost grow" data-act="sheet-users">กลับ</button>${lock ? '' : `<button class="btn grow" data-deluser="${esc(u.id)}">🗑 ลบสมาชิก</button>`}</div>`);
+}
+async function deleteUser(btn) {
+  const u = (S.users || []).find(x => x.id === btn.dataset.deluser);
+  if (!u || !(await ask(`ลบ <b>${esc(u.email || '')}</b><br>${u.shop ? `และร้าน “${esc(u.shop)}” ` : ''}ถาวร?<br><small>กู้คืนไม่ได้</small>`, { ok: 'ลบถาวร', danger: true }))) return;
+  btn.disabled = true; btn.textContent = 'กำลังลบ…';
+  try { await S.store.adminDeleteUser(u); toast('ลบสมาชิกแล้ว', 'good'); if (btn.isConnected) await usersSheet(); refresh(); }
+  catch (err) { sfx.bad(); toast(errMsg(err), 'bad'); if (btn.isConnected) { btn.disabled = false; btn.textContent = '🗑 ลบสมาชิก'; } }
 }
 
 /* ================= แชร์แอป (v1.64): การ์ด QR + ลิงก์ที่เปิดด้วยเบราว์เซอร์ตาม OS ================= */

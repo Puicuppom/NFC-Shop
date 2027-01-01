@@ -820,3 +820,17 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .inst-steps small { color: var(--muted); }
 .ios-share { display: inline-block; width: 18px; height: 20px; vertical-align: -4px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 20' fill='none' stroke='%233b6fd1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 12V2M5.5 5 9 1.5 12.500 5M5 8H2.500v10.500h13V8H13'/%3E%3C/svg%3E") center/contain no-repeat; }
 .avatar-pick[hidden] { display: none; }
+
+/* ตั้งค่า · จัดการสมาชิก · ปุ่มดูรหัสผ่าน (v1.70) */
+.passbox { position: relative; }
+.passbox input { padding-right: 52px; }
+.passbox button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; background: none; font-size: 20px; cursor: pointer; }
+.set-ico { font-size: 26px; width: 34px; text-align: center; flex: none; }
+.ask-box p { overflow-wrap: anywhere; }
+.urow { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; }
+.urow .body b, .urow .body small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.urow .body b small { display: inline; }
+.ubox { background: #fff; border-radius: 16px; padding: 6px 14px; margin: 10px 0; box-shadow: 0 3px 0 var(--sand); }
+.urow-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.urow-line span { color: var(--muted); flex: none; }
+.urow-line b { text-align: right; overflow-wrap: anywhere; min-width: 0; }

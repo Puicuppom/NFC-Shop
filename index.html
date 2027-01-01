@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png?v=3" />
   <link rel="manifest" href="manifest.json" />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="pos.css?v=1.69.0" />
+  <link rel="stylesheet" href="pos.css?v=1.70.0" />
 </head>
 <body>
   <!-- ===== AUTH (Supabase email + password, same account as PuiJod) ===== -->
@@ -29,7 +29,7 @@
       <h1 class="logo">NFC</h1>
       <p class="sub" id="auth-title">เข้าสู่ระบบ</p>
       <label class="field"><span>อีเมล</span><input id="auth-email" type="email" autocomplete="username" required /></label>
-      <label class="field"><span>รหัสผ่าน</span><input id="auth-pass" type="password" autocomplete="current-password" required /><small class="muted" id="auth-hint" hidden>อย่างน้อย 6 ตัว</small></label>
+      <label class="field"><span>รหัสผ่าน</span><div class="passbox"><input id="auth-pass" type="password" autocomplete="current-password" required /><button type="button" id="auth-eye" aria-label="แสดงรหัสผ่าน">👁️</button></div><small class="muted" id="auth-hint" hidden>อย่างน้อย 6 ตัว</small></label>
       <button class="btn block" type="submit" id="auth-btn">เข้าสู่ระบบ</button>
       <p class="muted" id="auth-msg" style="font-size:13px;min-height:18px" role="status"></p>
       <button class="linkbtn" type="button" id="auth-toggle" hidden>ยังไม่มีบัญชี สมัครสมาชิก</button>
@@ -65,7 +65,7 @@
       <div class="top-logo-wrap" id="logo-wrap"><img id="brand-logo" class="top-logo" src="assets/favicon.png" alt="" /><i class="live-dot"></i></div>
       <div class="top-row1">
         <div class="brand"><b>NFC</b><small id="shop-name">ร้าน</small></div>
-        <button class="chip share-chip" data-act="share-app">📤 แชร์แอป</button>
+        <button class="chip share-chip" data-act="settings">⚙️ ตั้งค่า</button>
       </div>
       <div class="top-actions">
         <button class="chip wallet-chip" id="wallet-chip"><span class="purse">👛</span> <b id="wallet-bal">0</b></button>
@@ -97,6 +97,6 @@
 
   <script src="version.js"></script>
   <script src="config.js"></script>
-  <script type="module" src="pos.js?v=1.69.0"></script>
+  <script type="module" src="pos.js?v=1.70.0"></script>
 </body>
 </html>

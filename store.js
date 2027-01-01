@@ -337,6 +337,19 @@ class SupaStore {
   async signOut() { await this.sb.auth.signOut(); }
   async claimAccount({ device, name, avatar }) { return this.ok(await this.sb.rpc('nfc_claim_account', { p_device: device, p_name: name, p_avatar: avatar })); }
   async updateAccount({ name, avatar }) { this.ok(await this.sb.rpc('nfc_update_account', { p_name: name, p_avatar: avatar })); }
+  // จัดการผู้ใช้ (SQL อัปเดต 31): ฐานข้อมูลเช็กเองทุกครั้งว่าเป็นผู้ดูแล
+  async isAdmin() { const { data } = await this.sb.rpc('nfc_admin_ok'); return data === true; }
+  async adminUsers() { return this.ok(await this.sb.rpc('nfc_admin_users')) || []; }
+  async adminDeleteUser({ id, email }) {
+    const args = { p_user: id, p_email: email }, files = this.sb.storage.from('nfc-images');
+    const code = this.ok(await this.sb.rpc('nfc_admin_delete_user', { ...args, p_check: true }));   // ลบไม่ได้ = หยุดตรงนี้ รูปยังอยู่ครบ
+    for (let n = 0; code && n < 20; n++) {
+      const list = this.ok(await files.list(code, { limit: 100 })).filter(f => f.id).map(f => `${code}/${f.name}`);
+      if (!list.length) break;
+      if (!this.ok(await files.remove(list))?.length) break;
+    }
+    this.ok(await this.sb.rpc('nfc_admin_delete_user', args));
+  }
   async pushKey() { return this.ok(await this.sb.rpc('nfc_push_key')); }
   async savePush(s) { this.ok(await this.sb.rpc('nfc_push_save', { p_endpoint: s.endpoint, p_p256dh: s.keys.p256dh, p_auth: s.keys.auth })); }
   async removePush(s) { this.ok(await this.sb.rpc('nfc_push_gone', { p_endpoint: s.endpoint, p_auth: s.keys.auth })); }
