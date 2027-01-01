@@ -1123,7 +1123,7 @@ function customersSheet() {
 }
 /* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน · 'till' (v1.76) = เงินเข้า-ออกลิ้นชักร้าน ================= */
 // range = '1' | '7' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
-const sales = { mode: 'sales', range: '1', cache: new Map(), err: null };
+const sales = { mode: 'sales', side: 'in', range: '1', cache: new Map(), err: null };
 const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === (sales.mode === 'wallet' ? 'buyer' : 'seller');
 function salesSpan() {
   const today = thaiDay(), n = +sales.range;
@@ -1134,7 +1134,7 @@ const dayLabel = (day, opt) => new Date(day + 'T00:00:00Z').toLocaleDateString('
 const D_LONG = { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }, D_SHORT = { day: 'numeric', month: 'short' };
 function salesSheet(mode = 'sales') {
   const wallet = mode !== 'sales';
-  sales.mode = mode; sales.range = '1'; sales.cache.clear();
+  sales.mode = mode; sales.side = 'in'; sales.range = '1'; sales.cache.clear();
   openSheet(`<div class="shead"><h2>${{ sales: '📊 สรุปยอดขาย', wallet: '📜 ประวัติ Wallet', till: '💰 เงินเข้า-ออกร้าน' }[mode]}</h2><small id="sales-day" aria-live="polite"></small></div>
     <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
       <label class="scal" title="เลือกวัน"><span aria-hidden="true">📅</span><input type="date" id="sales-date" aria-label="เลือกวัน" max="${thaiDay()}"></label></div>
@@ -1180,11 +1180,17 @@ function paintSales() {
 function walletBody(span, rows, custom) {
   const all = new Map(rows.map(t => [t.id, t])); S.txns.forEach(t => all.set(t.id, t));   // รายการใหม่เติมจาก S.txns
   const list = [...all.values()].filter(t => thaiDay(t.created_at) >= span.from && thaiDay(t.created_at) <= span.to).sort((a, b) => b.id - a.id);
-  const sum = f => list.filter(f).reduce((s, t) => s + Math.abs(t.amount), 0), max = 200;
-  return `<div class="sbox wsum"><div><small><i class="in"></i>เงินเข้า</small><b>${fmt(sum(t => t.amount > 0))} ฿</b></div><div><small><i class="out"></i>เงินออก</small><b>${fmt(sum(t => t.amount < 0))} ฿</b></div></div>
+  const wallet = sales.mode === 'wallet', max = 200;
+  const part = { in: list.filter(t => t.amount > 0), out: list.filter(t => t.amount < 0) };
+  const name = wallet ? { in: 'รายรับ', out: 'รายจ่าย' } : { in: 'เงินเข้า', out: 'เงินออก' };
+  const box = k => `<small><i class="${k}"></i>${name[k]}</small><b>${fmt(Math.abs(part[k].reduce((s, t) => s + t.amount, 0)))} ฿</b>`;
+  const show = wallet ? part[sales.side] : list, label = wallet ? name[sales.side] : 'รายการ';   // Wallet แยกดูทีละฝั่ง
+  const when = span.n > 1 ? 'ในช่วงนี้' : custom ? 'ในวันที่เลือก' : 'วันนี้';
+  return `${wallet ? `<div class="wside">${['in', 'out'].map(k => `<button class="sbox ${k}${sales.side === k ? ' on' : ''}" data-side="${k}" aria-pressed="${sales.side === k}">${box(k)}</button>`).join('')}</div>`
+      : `<div class="sbox wsum"><div>${box('in')}</div><div>${box('out')}</div></div>`}
     ${span.n > 1 ? walletChart(span, list) : ''}
-    ${list.length ? `<h4>รายการ <span class="count">${list.length}</span></h4>${txnList(max, list)}${list.length > max ? `<p class="muted center">แสดง ${max} รายการล่าสุด ดูที่เหลือโดยแตะแท่งหรือเลือกวัน</p>` : ''}`
-      : `<div class="sbox empty">ไม่มีเงินเข้า-ออก${span.n > 1 ? 'ในช่วงนี้' : custom ? 'ในวันที่เลือก' : 'วันนี้'}</div>`}`;
+    ${show.length ? `<h4>${label} <span class="count">${show.length}</span></h4>${txnList(max, show)}${show.length > max ? `<p class="muted center">แสดง ${max} รายการล่าสุด ดูที่เหลือโดยแตะแท่งหรือเลือกวัน</p>` : ''}`
+      : `<div class="sbox empty">${wallet ? `ไม่มี${label}` : 'ไม่มีเงินเข้า-ออก'}${when}</div>`}`;
 }
 // แท่งขึ้น = เงินเข้า แท่งลง = เงินออก (สเกลเดียวกัน) แตะ = ดูวันนั้น
 function walletChart({ from, n }, list) {
@@ -1231,6 +1237,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (d.wdset) { $('#wd-amt').value = d.wdset; return; }
+  if (d.side) { sfx.tap(); sales.side = d.side; paintSales(); document.querySelector(`[data-side="${d.side}"]`)?.focus({ preventScroll: true }); return; }
   if (d.srange) { sfx.tap(); return pickSales(d.srange); }
   if (d.user) return userSheet(S.users?.[+d.user]);
   if (d.deluser) return deleteUser(t);

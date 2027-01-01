@@ -882,11 +882,11 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .sheet #sales-body.wal { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 4px; }
 @media (max-width: 699px) { .sheet #sales-body.wal { flex: 1 1 0; } }
 .wsum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 8px 14px; }
-.wsum small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-.wsum small i { width: 10px; height: 10px; border-radius: 3px; }
-.wsum b { font-size: 24px; line-height: 1.2; }
-.wsum i.in, .wchart .bar.in i { background: var(--green); }
-.wsum i.out, .wchart .bar.out i { background: var(--red); }
+.wsum small, .wside small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.wsum small i, .wside small i { width: 10px; height: 10px; border-radius: 3px; }
+.wsum b, .wside b { font-size: 24px; line-height: 1.2; }
+.wsum i.in, .wside i.in, .wchart .bar.in i { background: var(--green); }
+.wsum i.out, .wside i.out, .wchart .bar.out i { background: var(--red); }
 .wchart .bar { height: 44px; }
 .wchart .bar.out { align-items: flex-start; border: 0; height: 60px; padding-bottom: 16px; }
 .wchart .bar.out i { border-radius: 0 0 4px 4px; }
@@ -900,3 +900,10 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .shop-line.off { color: var(--red-d); }
 .shop-line small { font-weight: 400; color: var(--muted); font-size: 13px; }
 @media (min-width: 600px) { .tiles:has(.tile:nth-child(4)) { grid-template-columns: repeat(4, 1fr); } }
+/* รายรับ / รายจ่าย: แตะเพื่อสลับรายการ (ประวัติ Wallet) */
+.wside { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px 2px 0; }
+.wside button { border: 0; text-align: left; padding: 8px 14px; opacity: .7; }
+.wside button b { display: block; }
+.wside button.on { opacity: 1; }
+.wside button.in.on { box-shadow: 0 0 0 2px var(--green), 0 3px 0 var(--sand); }
+.wside button.out.on { box-shadow: 0 0 0 2px var(--red), 0 3px 0 var(--sand); }
