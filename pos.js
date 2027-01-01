@@ -1184,13 +1184,12 @@ function walletBody(span, rows, custom) {
   const part = { in: list.filter(t => t.amount > 0), out: list.filter(t => t.amount < 0) };
   const name = wallet ? { in: 'รายรับ', out: 'รายจ่าย' } : { in: 'เงินเข้า', out: 'เงินออก' };
   const box = k => `<small><i class="${k}"></i>${name[k]}</small><b>${fmt(Math.abs(part[k].reduce((s, t) => s + t.amount, 0)))} ฿</b>`;
-  const show = wallet ? part[sales.side] : list, label = wallet ? name[sales.side] : 'รายการ';   // Wallet แยกดูทีละฝั่ง
+  const show = part[sales.side], label = name[sales.side];   // แยกดูทีละฝั่ง
   const when = span.n > 1 ? 'ในช่วงนี้' : custom ? 'ในวันที่เลือก' : 'วันนี้';
-  return `${wallet ? `<div class="wside">${['in', 'out'].map(k => `<button class="sbox ${k}${sales.side === k ? ' on' : ''}" data-side="${k}" aria-pressed="${sales.side === k}">${box(k)}</button>`).join('')}</div>`
-      : `<div class="sbox wsum"><div>${box('in')}</div><div>${box('out')}</div></div>`}
+  return `<div class="wside">${['in', 'out'].map(k => `<button class="sbox ${k}${sales.side === k ? ' on' : ''}" data-side="${k}" aria-pressed="${sales.side === k}">${box(k)}</button>`).join('')}</div>
     ${span.n > 1 ? walletChart(span, list) : ''}
     ${show.length ? `<h4>${label} <span class="count">${show.length}</span></h4>${txnList(max, show)}${show.length > max ? `<p class="muted center">แสดง ${max} รายการล่าสุด ดูที่เหลือโดยแตะแท่งหรือเลือกวัน</p>` : ''}`
-      : `<div class="sbox empty">${wallet ? `ไม่มี${label}` : 'ไม่มีเงินเข้า-ออก'}${when}</div>`}`;
+      : `<div class="sbox empty">ไม่มี${label}${when}</div>`}`;
 }
 // แท่งขึ้น = เงินเข้า แท่งลง = เงินออก (สเกลเดียวกัน) แตะ = ดูวันนั้น
 function walletChart({ from, n }, list) {

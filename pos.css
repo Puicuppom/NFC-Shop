@@ -857,14 +857,14 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .sbox.empty { margin-top: 10px; padding: 24px 14px; font-size: 15px; }
 .shero small { color: var(--muted); font-size: 13px; }
 .shero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; }
-.shero > div > b { display: block; font-size: 30px; line-height: 1.15; }
+.shero > div > b { display: block; color: var(--green); font-size: 30px; line-height: 1.15; }
 .smini { display: grid; text-align: right; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .shero .smini b { color: var(--ink); }
 .schart { display: flex; margin-top: 8px; padding: 24px 10px 4px; }
 .schart button { flex: 1 1 0; min-width: 0; border: 0; background: none; padding: 0 1px; display: flex; flex-direction: column; align-items: center; }
 .schart .bar { width: 100%; height: 72px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--sand); }
-.schart .bar i { position: relative; width: 100%; max-width: 24px; background: var(--red); border-radius: 4px 4px 0 0; }
-.schart button:hover .bar i, .schart button:focus-visible .bar i { background: var(--red-d); }
+.schart .bar i { position: relative; width: 100%; max-width: 24px; background: var(--green); border-radius: 4px 4px 0 0; }
+.schart button:hover .bar i, .schart button:focus-visible .bar i { background: #1f7a44; }
 .schart em { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-style: normal; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--ink); }
 .schart small { height: 34px; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); white-space: nowrap; text-align: center; }
 #sales-body h4 { margin: 12px 2px 6px; }
@@ -881,17 +881,16 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .sheet:has(#sales-body.wal) > * { flex: none; }
 .sheet #sales-body.wal { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 4px; }
 @media (max-width: 699px) { .sheet #sales-body.wal { flex: 1 1 0; } }
-.wsum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 8px 14px; }
-.wsum small, .wside small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
-.wsum small i, .wside small i { width: 10px; height: 10px; border-radius: 3px; }
-.wsum b, .wside b { font-size: 24px; line-height: 1.2; }
-.wsum i.in, .wside i.in, .wchart .bar.in i { background: var(--green); }
-.wsum i.out, .wside i.out, .wchart .bar.out i { background: var(--red); }
+.wside small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.wside small i { width: 10px; height: 10px; border-radius: 3px; }
+.wside b { font-size: 24px; line-height: 1.2; }
+.wside i.in, .wchart .bar.in i { background: var(--green); }
+.wside i.out, .wchart .bar.out i { background: var(--red); }
 .wchart .bar { height: 44px; }
 .wchart .bar.out { align-items: flex-start; border: 0; height: 60px; padding-bottom: 16px; }
 .wchart .bar.out i { border-radius: 0 0 4px 4px; }
 .wchart .bar.out em { bottom: auto; top: calc(100% + 1px); }
-.wchart button:hover .bar.in i, .wchart button:focus-visible .bar.in i { background: #1f7a44; }
+.wchart button:hover .bar.out i, .wchart button:focus-visible .bar.out i { background: var(--red-d); }
 .hello-row .hello { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hello-row { gap: 6px; }
 .hello-row .btn { flex: none; padding-left: 8px; padding-right: 8px; }
