@@ -1820,7 +1820,7 @@ function userSheet(u) {
   openSheet(`<h2>${userTitle(u)}</h2>
     <p class="muted" style="overflow-wrap:anywhere">${esc(u.email || 'ไม่มีอีเมล')}</p>
     <div class="ubox">${row('ร้าน', u.shop ? `${esc(u.shop)} · ${u.menus} เมนู` : 'ไม่มี')}${row('Wallet', fmt(u.wallet) + ' ฿')}${row('ลิ้นชักร้าน', fmt(u.till) + ' ฿')}
-      ${row('ออเดอร์', u.orders + (u.open ? ` (ค้าง ${u.open})` : ''))}${row('เข้าระบบล่าสุด', dayText(u.last_at))}${u.access.length ? row('มีชื่อใน app_access', u.access.map(esc).join(', ')) : ''}</div>
+      ${row('ออเดอร์', u.orders + (u.open ? ` (ค้าง ${u.open})` : ''))}${row('เข้าระบบล่าสุด', dayText(u.last_at))}</div>
     ${lock ? `<p class="muted">🔒 ${lock}</p>` : `<p class="muted" style="font-size:13px">ลบแล้วบัญชี ร้าน เมนู รูป และ Wallet จะหายถาวร และใช้บัญชีนี้กับแอปอื่นไม่ได้ · ออเดอร์ที่ทำกับคนอื่นยังอยู่${u.open ? ' ออเดอร์ที่ค้างจะถูกยกเลิก' : ''}</p>`}
     <div class="row">${backBtn('sheet-users', 'grow')}${lock ? '' : `<button class="btn grow" data-deluser="${esc(u.id)}">🗑 ลบสมาชิก</button>`}</div>`);
 }
