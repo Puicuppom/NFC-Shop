@@ -845,7 +845,7 @@ function vWallet() {
       <div class="lbl">ยอดเงินคงเหลือ</div><div class="bal">${fmt(w?.balance)} ฿</div>
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
-    ${tiles([['sheet-history', '📜', 'ประวัติ Wallet', 'วันนี้ · 7 วัน · 30 วัน']])}
+    ${tiles([['sheet-history', '📜', 'ประวัติ Wallet', 'วันนี้ · 7 วัน · เลือกวัน']])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1091,7 +1091,7 @@ function vShopInfo() {
       <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
     ${tiles([['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
-             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน · 30 วัน']])}
+             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน · เลือกวัน']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1121,8 +1121,8 @@ function customersSheet() {
       : '<p class="muted">ยังไม่มีลูกค้า เปิดร้านแล้วให้เพื่อนเลือก “คนซื้อ”</p>'}
     <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
 }
-/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / 30 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน ================= */
-// range = '1' | '7' | '30' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
+/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน ================= */
+// range = '1' | '7' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
 const sales = { mode: 'sales', range: '1', cache: new Map(), err: null };
 const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === (sales.mode === 'wallet' ? 'buyer' : 'seller');
 function salesSpan() {
@@ -1136,7 +1136,7 @@ function salesSheet(mode = 'sales') {
   const wallet = mode === 'wallet';
   sales.mode = mode; sales.range = '1'; sales.cache.clear();
   openSheet(`<div class="shead"><h2>${wallet ? '📜 ประวัติ Wallet' : '📊 สรุปยอดขาย'}</h2><small id="sales-day" aria-live="polite"></small></div>
-    <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน'], ['30', '30 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
+    <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
       <label class="scal" title="เลือกวัน"><span aria-hidden="true">📅</span><input type="date" id="sales-date" aria-label="เลือกวัน" max="${thaiDay()}"></label></div>
     <div id="sales-body"${wallet ? ' class="wal"' : ''}></div>
     ${wallet ? '' : '<details class="fold"><summary>เงินเข้า-ออกลิ้นชักล่าสุด</summary><div id="sales-txns"></div></details>'}
@@ -1193,25 +1193,22 @@ function walletChart({ from, n }, list) {
   const days = Array.from({ length: n }, (_, i) => ({ day: addDays(from, i), in: 0, out: 0 }));
   const by = new Map(days.map(d => [d.day, d])); list.forEach(t => { by.get(thaiDay(t.created_at))[t.amount > 0 ? 'in' : 'out'] += Math.abs(t.amount); });
   const max = Math.max(...days.map(d => Math.max(d.in, d.out))); if (!max) return '';
-  const top = { in: Math.max(...days.map(d => d.in)), out: Math.max(...days.map(d => d.out)) }, peak = { in: days.findIndex(d => d.in === top.in), out: days.findIndex(d => d.out === top.out) };
-  const bar = (d, i, k) => `<span class="bar ${k}"><i style="height:${d[k] ? Math.max(4, d[k] / max * 100).toFixed(1) : 0}%">${d[k] && (n === 7 || i === peak[k]) ? `<em>${fmtShort(d[k])}</em>` : ''}</i></span>`;
-  return `<div class="sbox schart wchart n${n}">${days.map((d, i) => {
+  const bar = (d, k) => `<span class="bar ${k}"><i style="height:${d[k] ? Math.max(4, d[k] / max * 100).toFixed(1) : 0}%">${d[k] ? `<em>${fmtShort(d[k])}</em>` : ''}</i></span>`;
+  return `<div class="sbox schart wchart">${days.map(d => {
     const tip = `${dayLabel(d.day, { weekday: 'short', ...D_SHORT })} · เข้า ${fmt(d.in)} ฿ · ออก ${fmt(d.out)} ฿`;
-    return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}">${bar(d, i, 'in')}${bar(d, i, 'out')}
-      <small>${dayTick(d.day, i, n)}</small></button>`; }).join('')}</div>`;
+    return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}">${bar(d, 'in')}${bar(d, 'out')}
+      <small>${dayTick(d.day)}</small></button>`; }).join('')}</div>`;
 }
-const dayTick = (day, i, n) => n === 7 ? `${dayLabel(day, { weekday: 'short' })}<br>${dayLabel(day, { day: 'numeric' })}` : (n - 1 - i) % 7 === 0 ? dayLabel(day, D_SHORT) : '';
+const dayTick = day => `${dayLabel(day, { weekday: 'short' })}<br>${dayLabel(day, { day: 'numeric' })}`;
 // แท่งยอดขายรายวัน แตะแท่ง = ดูวันนั้น
 function salesChart({ from, n }, list) {
   const days = Array.from({ length: n }, (_, i) => ({ day: addDays(from, i), sum: 0, cnt: 0 }));
   const by = new Map(days.map(d => [d.day, d])); list.forEach(o => { const d = by.get(soldDay(o)); d.sum += o.total; d.cnt++; });
   const max = Math.max(...days.map(d => d.sum)); if (!max) return '';
-  const peak = days.findIndex(d => d.sum === max);
-  return `<div class="sbox schart n${n}">${days.map((d, i) => {
+  return `<div class="sbox schart">${days.map(d => {
     const tip = `${dayLabel(d.day, { weekday: 'short', ...D_SHORT })} · ${fmt(d.sum)} ฿ · ${d.cnt} ออเดอร์`;
-    const val = n === 7 ? d.sum > 0 : i === peak;
-    return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}"><span class="bar"><i style="height:${d.sum ? Math.max(3, d.sum / max * 100).toFixed(1) : 0}%">${val ? `<em>${fmtShort(d.sum)}</em>` : ''}</i></span>
-      <small>${dayTick(d.day, i, n)}</small></button>`; }).join('')}</div>`;
+    return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}"><span class="bar"><i style="height:${d.sum ? Math.max(3, d.sum / max * 100).toFixed(1) : 0}%">${d.sum ? `<em>${fmtShort(d.sum)}</em>` : ''}</i></span>
+      <small>${dayTick(d.day)}</small></button>`; }).join('')}</div>`;
 }
 
 /* ---------------- event delegation ---------------- */

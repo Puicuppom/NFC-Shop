@@ -835,7 +835,7 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 @media (max-width: 599px) { .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 
 /* สรุปยอดขาย (v1.72) */
-.srange { display: grid; grid-template-columns: 1fr 1fr 1fr 52px; gap: 6px; }
+.srange { display: grid; grid-template-columns: 1fr 1fr 52px; gap: 6px; }
 .srange button, .scal { height: 44px; border: 0; border-radius: 14px; background: #fff; color: var(--ink); font-weight: 600; font-size: 15px; box-shadow: 0 3px 0 var(--sand); }
 .srange button.on, .scal.on { background: var(--red); color: #fff; box-shadow: 0 3px 0 var(--red-d); }
 .scal { position: relative; display: flex; align-items: center; justify-content: center; font-size: 22px; overflow: hidden; cursor: pointer; }
@@ -859,8 +859,6 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .schart button:hover .bar i, .schart button:focus-visible .bar i { background: var(--red-d); }
 .schart em { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-style: normal; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--ink); }
 .schart small { height: 34px; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); white-space: nowrap; text-align: center; }
-.schart.n30 small { height: 18px; width: 0; display: flex; justify-content: center; }
-.schart.n30 button:last-child small { justify-content: flex-end; width: 100%; }
 #sales-body h4 { margin: 12px 2px 6px; }
 .stop { padding: 4px 14px; }
 .sheet #sales-body ~ .fold { margin-top: 4px; }
