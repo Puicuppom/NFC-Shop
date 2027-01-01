@@ -897,3 +897,7 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .wchart button:hover .bar.in i, .wchart button:focus-visible .bar.in i { background: #1f7a44; }
 .hello-row .hello { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hello-row .btn { flex: none; }
+.shop-line { margin: 0 2px 6px; font-size: 14px; font-weight: 600; }
+.shop-line.on { color: #1e6b3e; }
+.shop-line.off { color: var(--red-d); }
+.shop-line small { font-weight: 400; color: var(--muted); font-size: 13px; }

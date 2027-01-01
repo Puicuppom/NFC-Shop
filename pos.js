@@ -852,7 +852,7 @@ function vWallet() {
 /* ================= SELLER ================= */
 function shopStatusStrip() {
   const live = shopLive(S.shop);
-  if (S.shop?.sched_on) return `<div class="strip ${live ? 'on' : 'off'}"><span>${live ? '🟢 เปิดอัตโนมัติ' : '🔴 ปิดอยู่'} <small>⏰ ${schedText(S.shop)}</small></span><button class="btn sm ghost" data-act="sheet-hours">ตั้งเวลา</button></div>`;
+  if (S.shop?.sched_on) return `<p class="shop-line ${live ? 'on' : 'off'}">${live ? '🟢 ร้านเปิดอยู่' : '🔴 ร้านปิดอยู่'} <small>${schedText(S.shop)}</small></p>`;   // ตั้งเวลาที่แท็บร้าน
   return live
     ? `<div class="strip on"><span>🟢 ร้านเปิดอยู่ รอลูกค้า…</span><button class="btn sm ghost" data-act="close-shop">🔒 ปิดร้าน</button></div>`
     : `<div class="strip off"><span>🔴 ร้านปิดอยู่</span><button class="btn sm green" data-act="open-shop">🔓 เปิดร้าน</button></div>`;
@@ -870,7 +870,7 @@ function vIncoming() {
     ${section('รอรับเงิน', billing, o => `<button class="btn sm green grow" data-confirm="${o.id}">ยืนยันรับเงิน ${fmt(o.total)} ฿</button>`)}
     ${section('ต้องทำ', ordered, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button><button class="btn sm grow" data-serve="${o.id}">ทำเสร็จ เสิร์ฟ</button>`)}
     ${section('เสิร์ฟแล้ว · รอเก็บเงิน', served, o => `<button class="btn sm ghost" data-cancel="${o.id}">ยกเลิก</button>${dueAt(o) ? '' : '<small class="muted grow">รอลูกค้ากด “เรียกเก็บเงิน”</small>'}`)}
-    ${empty ? `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์${shopLive(S.shop) ? ' รอลูกค้าอยู่นะ' : ''}${!shopLive(S.shop) ? '<br><button class="btn sm" data-act="open-shop">เปิดร้าน</button>' : ''}${!S.products.length ? '' : ''}</div>` : ''}
+    ${empty ? `<div class="empty"><div class="big">😴</div>ยังไม่มีออเดอร์${shopLive(S.shop) ? ' รอลูกค้าอยู่นะ' : ''}${!shopLive(S.shop) && !S.shop?.sched_on ? '<br><button class="btn sm" data-act="open-shop">เปิดร้าน</button>' : ''}${!S.products.length ? '' : ''}</div>` : ''}
     ${foldList('เสร็จแล้ววันนี้', doneToday)}`;
 }
 function vJobsSeller() {

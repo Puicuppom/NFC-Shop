@@ -1,2 +1,2 @@
 // เลขเวอร์ชันของแอป NFC — อัปเดตทุกครั้งที่ deploy
-window.NFC_VERSION = { version: '1.74.0', date: '2027-01-01', note: 'ประวัติ Wallet ตามช่วงวัน' };
+window.NFC_VERSION = { version: '1.74.1', date: '2027-01-01', note: 'สถานะร้านในแท็บออเดอร์สั้นลง' };
