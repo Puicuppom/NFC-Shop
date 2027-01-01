@@ -906,3 +906,6 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .wside button.on { opacity: 1; }
 .wside button.in.on { box-shadow: 0 0 0 2px var(--green), 0 3px 0 var(--sand); }
 .wside button.out.on { box-shadow: 0 0 0 2px var(--red), 0 3px 0 var(--sand); }
+/* ประวัติ Wallet ในแท็บ “ฉัน” (v1.79) */
+.walhist { margin-top: 12px; }
+.walhist h2 { color: var(--red); margin: 0 0 8px; }

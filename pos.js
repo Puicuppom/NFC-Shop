@@ -502,6 +502,7 @@ function render() {
   if (!setHTML(main, html)) return;                       // เนื้อหาเหมือนเดิม → ไม่แตะหน้าจอเลย
   main.querySelectorAll('details[data-key]').forEach(d => { if (d.dataset.key in opened) d.open = opened[d.dataset.key]; });
   if (S.tab === 'menu') setupCarousels();
+  if (S.tab === 'wallet') mountWallet(); else if (sales.host === 'tab') sales.host = null;
   for (const [id, val] of Object.entries(S.dirty)) { const el = main.querySelector('#' + id); if (el) el.value = val; }
   main.scrollTop = y;
   paintDue();
@@ -783,10 +784,9 @@ function walletCard(w, title) {
   return `<div class="wcard"><div class="lbl">${title}</div><div class="bal">${fmt(w?.balance)} ฿</div>
     <div class="who"><img src="${esc((w?.role === 'buyer' ? w?.avatar : S.shop?.logo) || 'assets/favicon.png')}" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
 }
-function txnList(limit, rows = S.txns) {
-  if (!rows.length) return '<p class="muted center">ยังไม่มีรายการ</p>';
+function txnList(limit, rows) {
   const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸', daily: '🎁', job: '💪' };
-  return `<div class="list txns">${rows.slice(0, limit || 100).map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
+  return `<div class="list txns">${rows.slice(0, limit).map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
 }
@@ -844,8 +844,7 @@ function vWallet() {
       <div class="who big"><span class="avatar md">${avatarHtml(S.me.avatar, '🧒')}</span><div><b>${esc(S.me.name)}</b><br><small>NFC Wallet · เงินจำลอง</small></div></div>
       <div class="lbl">ยอดเงินคงเหลือ</div><div class="bal">${fmt(w?.balance)} ฿</div>
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
-    <h4>ล่าสุด</h4>${txnList(3)}
-    ${tiles([['sheet-history', '📜', 'ประวัติ Wallet', 'วันนี้ · 7 วัน · เลือกวัน']])}
+    <div class="walhist">${salesFrame('wallet')}</div>
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1123,8 +1122,9 @@ function customersSheet() {
 }
 /* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน · 'till' (v1.76) = เงินเข้า-ออกลิ้นชักร้าน ================= */
 // range = '1' | '7' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
-const sales = { mode: 'sales', side: 'in', range: '1', cache: new Map(), err: null };
-const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === (sales.mode === 'wallet' ? 'buyer' : 'seller');
+// host = 'sheet' (หน้าต่างเด้ง) | 'tab' (อยู่ในแท็บ “ฉัน” เลย · v1.79)
+const sales = { host: null, mode: 'sales', side: 'in', range: '1', cache: new Map(), err: null };
+const salesOpen = () => !!$('#sales-body') && (sales.host === 'tab' ? !!$('#main #sales-body') : $('#overlay').classList.contains('on')) && S.me.role === (sales.mode === 'wallet' ? 'buyer' : 'seller');
 function salesSpan() {
   const today = thaiDay(), n = +sales.range;
   return n ? { from: addDays(today, 1 - n), to: today, n } : { from: sales.range, to: sales.range, n: 1 };
@@ -1132,20 +1132,28 @@ function salesSpan() {
 const salesKey = ({ from, to }) => `${sales.mode}|${myWalletId()}|${from}|${to}`;
 const dayLabel = (day, opt) => new Date(day + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', ...opt });
 const D_LONG = { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }, D_SHORT = { day: 'numeric', month: 'short' };
-function salesSheet(mode = 'sales') {
-  const wallet = mode !== 'sales';
-  sales.mode = mode; sales.side = 'in'; sales.range = '1'; sales.cache.clear();
-  openSheet(`<div class="shead"><h2>${{ sales: '📊 สรุปยอดขาย', wallet: '📜 ประวัติ Wallet', till: '💰 เงินเข้า-ออกร้าน' }[mode]}</h2><small id="sales-day" aria-live="polite"></small></div>
+const salesFrame = mode => `<div class="shead"><h2>${{ sales: '📊 สรุปยอดขาย', wallet: '📜 ประวัติ Wallet', till: '💰 เงินเข้า-ออกร้าน' }[mode]}</h2><small id="sales-day" aria-live="polite"></small></div>
     <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
       <label class="scal" title="เลือกวัน"><span aria-hidden="true">📅</span><input type="date" id="sales-date" aria-label="เลือกวัน" max="${thaiDay()}"></label></div>
-    <div id="sales-body"${wallet ? ' class="wal"' : ''}></div>
+    <div id="sales-body"${mode !== 'sales' ? ' class="wal"' : ''}></div>`;
+function startSales(host, mode) { Object.assign(sales, { host, mode, side: 'in', range: '1', err: null }); sales.cache.clear(); }
+function salesSheet(mode = 'sales') {
+  startSales('sheet', mode);
+  openSheet(`${salesFrame(mode)}
     <button class="btn ghost block" style="margin-top:8px" data-act="close">ปิด</button>`);
+  bindSales(); paintSales();
+}
+// แท็บ “ฉัน” ถูกวาดใหม่ → ต่อปุ่มและเติมข้อมูลเดิมทันที (ช่วงที่เลือกไว้ไม่หาย)
+function mountWallet() { if (sales.host !== 'tab') startSales('tab', 'wallet'); bindSales(); paintSales(); }
+function bindSales() {
   const inp = $('#sales-date');
   inp.onclick = () => { try { inp.showPicker(); } catch {} };   // คอมพิวเตอร์: แตะตรงไหนของไอคอนก็เปิดปฏิทิน
-  inp.onchange = () => { if (inp.value && inp.value <= thaiDay()) pickSales(inp.value); };
-  pickSales('1');
+  inp.onchange = () => {
+    if (inp.value && inp.value <= thaiDay()) pickSales(inp.value);
+    if (!/iPhone|iPad/.test(navigator.userAgent)) inp.blur();   // ไม่ค้างโฟกัส หน้าจะได้อัปเดตต่อ (iOS: ปฏิทินยังเปิดอยู่ ปล่อยไว้)
+  };
 }
-function pickSales(range) { sales.range = range === thaiDay() ? '1' : range; sales.err = null; paintSales(); }
+function pickSales(range) { sales.range = range === thaiDay() ? '1' : range; sales.err = null; clearDirty('sales-date'); paintSales(); }
 async function loadSales() {
   const span = salesSpan(), key = salesKey(span);
   sales.err = null; sales.cache.set(key, null); paintSales();   // null = กำลังโหลด
