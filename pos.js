@@ -1091,7 +1091,7 @@ function vShopInfo() {
       <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
     ${tiles([['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
-             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน · เลือกวัน']])}
+             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน'], ['sheet-till', '💰', 'เงินเข้า-ออก', 'ลิ้นชักร้าน']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1121,7 +1121,7 @@ function customersSheet() {
       : '<p class="muted">ยังไม่มีลูกค้า เปิดร้านแล้วให้เพื่อนเลือก “คนซื้อ”</p>'}
     <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
 }
-/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน ================= */
+/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน · 'till' (v1.76) = เงินเข้า-ออกลิ้นชักร้าน ================= */
 // range = '1' | '7' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
 const sales = { mode: 'sales', range: '1', cache: new Map(), err: null };
 const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === (sales.mode === 'wallet' ? 'buyer' : 'seller');
@@ -1129,17 +1129,16 @@ function salesSpan() {
   const today = thaiDay(), n = +sales.range;
   return n ? { from: addDays(today, 1 - n), to: today, n } : { from: sales.range, to: sales.range, n: 1 };
 }
-const salesKey = ({ from, to }) => `${sales.mode}|${sales.mode === 'wallet' ? myWalletId() : S.me.shop}|${from}|${to}`;
+const salesKey = ({ from, to }) => `${sales.mode}|${myWalletId()}|${from}|${to}`;
 const dayLabel = (day, opt) => new Date(day + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', ...opt });
 const D_LONG = { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }, D_SHORT = { day: 'numeric', month: 'short' };
 function salesSheet(mode = 'sales') {
-  const wallet = mode === 'wallet';
+  const wallet = mode !== 'sales';
   sales.mode = mode; sales.range = '1'; sales.cache.clear();
-  openSheet(`<div class="shead"><h2>${wallet ? '📜 ประวัติ Wallet' : '📊 สรุปยอดขาย'}</h2><small id="sales-day" aria-live="polite"></small></div>
+  openSheet(`<div class="shead"><h2>${{ sales: '📊 สรุปยอดขาย', wallet: '📜 ประวัติ Wallet', till: '💰 เงินเข้า-ออกร้าน' }[mode]}</h2><small id="sales-day" aria-live="polite"></small></div>
     <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
       <label class="scal" title="เลือกวัน"><span aria-hidden="true">📅</span><input type="date" id="sales-date" aria-label="เลือกวัน" max="${thaiDay()}"></label></div>
     <div id="sales-body"${wallet ? ' class="wal"' : ''}></div>
-    ${wallet ? '' : '<details class="fold"><summary>เงินเข้า-ออกลิ้นชักล่าสุด</summary><div id="sales-txns"></div></details>'}
     <button class="btn ghost block" style="margin-top:8px" data-act="close">ปิด</button>`);
   const inp = $('#sales-date');
   inp.onclick = () => { try { inp.showPicker(); } catch {} };   // คอมพิวเตอร์: แตะตรงไหนของไอคอนก็เปิดปฏิทิน
@@ -1150,7 +1149,7 @@ function pickSales(range) { sales.range = range === thaiDay() ? '1' : range; sal
 async function loadSales() {
   const span = salesSpan(), key = salesKey(span);
   sales.err = null; sales.cache.set(key, null); paintSales();   // null = กำลังโหลด
-  try { sales.cache.set(key, sales.mode === 'wallet' ? await S.store.listTxnsIn(myWalletId(), span.from, span.to) : await S.store.listSales(span.from, span.to)); }
+  try { sales.cache.set(key, sales.mode !== 'sales' ? await S.store.listTxnsIn(myWalletId(), span.from, span.to) : await S.store.listSales(span.from, span.to)); }
   catch (e) { sales.cache.delete(key); if (key === salesKey(salesSpan())) sales.err = errMsg(e); }
   paintSales();
 }
@@ -1160,13 +1159,12 @@ function paintSales() {
   document.querySelectorAll('[data-srange]').forEach(b => { b.classList.toggle('on', b.dataset.srange === sales.range); b.setAttribute('aria-pressed', b.dataset.srange === sales.range); });
   $('.scal').classList.toggle('on', custom);
   if (document.activeElement !== $('#sales-date')) $('#sales-date').value = custom ? sales.range : '';
-  if ($('#sales-txns')) setHTML($('#sales-txns'), txnList());
   setText($('#sales-day'), span.n > 1 ? `${dayLabel(span.from, D_SHORT)} – ${dayLabel(span.to, { ...D_SHORT, year: '2-digit' })}` : dayLabel(span.to, D_LONG));
   const rows = sales.cache.get(key);
   if (!rows && sales.err) return setHTML($('#sales-body'), `<div class="sbox empty">${esc(sales.err)}<br><button class="btn sm" data-act="sales-retry">ลองใหม่</button></div>`);
   if (rows === undefined) return loadSales();
   if (rows === null) return setHTML($('#sales-body'), `<div class="sk-bar" style="height:74px"></div><div class="sk-bar" style="height:150px"></div>`);
-  if (sales.mode === 'wallet') return setHTML($('#sales-body'), walletBody(span, rows, custom));
+  if (sales.mode !== 'sales') return setHTML($('#sales-body'), walletBody(span, rows, custom));
   // ข้อมูลสด: ออเดอร์ล่าสุดใน S.orders ทับของที่โหลดไว้
   const all = new Map(rows.map(o => [o.id, o])); S.orders.forEach(o => all.set(o.id, o));
   const list = [...all.values()].filter(o => PAID.includes(o.status) && soldDay(o) >= span.from && soldDay(o) <= span.to);
@@ -1303,6 +1301,7 @@ document.addEventListener('click', async e => {
     case 'sheet-customers': return customersSheet();
     case 'sheet-history': return salesSheet('wallet');
     case 'sheet-sales': return salesSheet();
+    case 'sheet-till': return salesSheet('till');
     case 'sales-retry': return loadSales();
     case 'new-job': return editJobSheet({ emoji: '💪' });
     case 'go-jobs': S.tab = 'jobs'; $('#main').scrollTop = 0; return render();

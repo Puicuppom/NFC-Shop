@@ -869,7 +869,6 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .schart small { height: 34px; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); white-space: nowrap; text-align: center; }
 #sales-body h4 { margin: 12px 2px 6px; }
 .stop { padding: 4px 14px; }
-.sheet #sales-body ~ .fold { margin-top: 4px; }
 .stop div { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 72px; gap: 8px; align-items: baseline; padding: 6px 0; font-size: 15px; }
 .stop div + div { border-top: 1px solid var(--cream); }
 .stop i { font-style: normal; color: var(--muted); }
@@ -900,3 +899,4 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .shop-line.on { color: #1e6b3e; }
 .shop-line.off { color: var(--red-d); }
 .shop-line small { font-weight: 400; color: var(--muted); font-size: 13px; }
+@media (min-width: 600px) { .tiles:has(.tile:nth-child(4)) { grid-template-columns: repeat(4, 1fr); } }
