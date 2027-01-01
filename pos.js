@@ -1090,7 +1090,7 @@ function vShopInfo() {
       <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
     ${tiles([['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
-             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน'], ['sheet-till', '💰', 'เงินเข้า-ออก', 'ลิ้นชักร้าน']])}
+             ['sheet-customers', '👥', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน'], ['sheet-till', '💰', 'เงินเข้า-ออก', 'ลิ้นชักร้าน']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1114,7 +1114,7 @@ function hoursSheet() {
 }
 function customersSheet() {
   const list = customers();
-  openSheet(`<h2>👛 ลูกค้า (${list.length})</h2>
+  openSheet(`<h2>👥 ลูกค้า (${list.length})</h2>
     ${list.length ? `<div class="list">${list.map(w => `<div class="item"><div class="thumb avatar-thumb">${avatarHtml(w.avatar, '🧒')}</div>
       <div class="body"><b>${esc(w.name)}</b><small>คงเหลือ ${fmt(w.balance)} ฿</small></div></div>`).join('')}</div>`
       : '<p class="muted">ยังไม่มีลูกค้า เปิดร้านแล้วให้เพื่อนเลือก “คนซื้อ”</p>'}
