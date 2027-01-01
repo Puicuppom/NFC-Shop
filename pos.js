@@ -316,7 +316,7 @@ async function askNotify() {
   const p = await Notification.requestPermission();
   if (p === 'granted') { toast('🔔 เปิดการแจ้งเตือนแล้ว', 'good'); notify({ title: 'NFC', body: 'ทดสอบแจ้งเตือน 🔔 ใช้งานได้แล้ว', silent: true }); syncPush(); }
   else toast('ไม่ได้อนุญาตการแจ้งเตือน (เปิดได้ที่ตั้งค่าเบราว์เซอร์)', 'bad');
-  render();
+  render(); refreshSettings();
 }
 // ลงทะเบียนเครื่องนี้ให้รับแจ้งเตือนตอนปิดแอป (Web Push · SQL อัปเดต 21) ทำเงียบๆ ทุกครั้งที่เข้าแอป บันทึกซ้ำเฉพาะเมื่อเปลี่ยนหรือครบ 7 วัน
 let pushBusy = false;
@@ -338,7 +338,7 @@ async function syncPush() {
       await S.store.savePush(sub.toJSON());
       localStorage.setItem('nfc_push', JSON.stringify({ ep: sub.endpoint, who: deviceId, at: Date.now() }));
     }
-    if (!S.pushOn) { S.pushOn = true; render(); }
+    if (!S.pushOn) { S.pushOn = true; render(); refreshSettings(); }
   } catch (e) { console.warn('push', e); }   // ยังไม่ได้รัน SQL อัปเดต 21 → เตือนเฉพาะตอนเปิดแอปเหมือนเดิม
   finally { pushBusy = false; }
 }
@@ -846,8 +846,7 @@ function vWallet() {
       <div class="lbl">ยอดเงินคงเหลือ</div><div class="bal">${fmt(w?.balance)} ฿</div>
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
-    ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด'], ['pick-avatar', '📷', 'เปลี่ยนรูป', 'คนขายเห็นตอนสั่ง'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่ · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || 'ชื่อของฉัน')]])}
+    ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด']])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1092,9 +1091,8 @@ function vShopInfo() {
       <div class="stat"><small>ออเดอร์</small><b>${st.count}</b></div>
       <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
-    ${tiles([['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'], ['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
-             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน'],
-             [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่') : 'ปิดอยู่ · แตะเปิด'], ['profile', '👤', 'โปรไฟล์', esc(S.me.name || '') + ' · 👛 ' + fmt(S.personalW?.balance) + ' ฿']])}
+    ${tiles([['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
+             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1694,21 +1692,27 @@ function profileSheet() {
     <div class="pf-head"><button class="avatar big" id="pf-av" data-act="pf-avatar" type="button">${avatarHtml(S.me.avatar, '🙂')}</button>
       <div><small class="muted">แตะรูปเพื่อเปลี่ยน</small><div class="pf-wallet">👛 Wallet ส่วนตัว <b>${fmt(w?.balance)} ฿</b></div></div></div>
     <label class="field"><span>ชื่อของฉัน (ชื่อคน)</span><input id="pf-name" maxlength="20" value="${esc(S.me.name || '')}" placeholder="เช่น น้องปุ้ย" /></label>
-    <p class="muted" style="font-size:13px;margin-top:-4px">ใช้เป็นชื่อลูกค้าตอนสั่งของ และชื่อเจ้าของร้าน${S.me.role === 'seller' ? ` · ชื่อร้าน “${esc(S.shop?.name || '')}” แก้ที่ <b>ข้อมูลร้าน</b>` : ''}</p>
+    <p class="muted" style="font-size:13px;margin-top:-4px">ใช้เป็นชื่อลูกค้าตอนสั่งของ และชื่อเจ้าของร้าน${S.me.role === 'seller' ? ` · ชื่อร้าน “${esc(S.shop?.name || '')}” แก้ที่ <b>⚙️ ตั้งค่า › ข้อมูลร้าน</b>` : ''}</p>
     <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="pf-save">💾 บันทึก</button></div>
 `);
 }
 
 /* ================= ตั้งค่า (v1.70): ปุ่ม ⚙️ บนหัวแอป ================= */
 function settingsSheet() {
+  const seller = S.me.role === 'seller';
   const row = (act, ico, label, sub) => `<button class="item urow" data-act="${act}"><span class="set-ico">${ico}</span><div class="body"><b>${label}</b><small>${sub}</small></div><span class="muted">›</span></button>`;
-  openSheet(`<h2>⚙️ ตั้งค่า</h2><div class="list">
+  openSheet(`<h2>⚙️ ตั้งค่า</h2><div class="list set-list" id="set-list">
+    ${seller && S.shop ? row('sheet-shopinfo', '🏪', 'ข้อมูลร้าน', esc(S.shop.name) + ' · ชื่อและโลโก้') : ''}
+    ${row('profile', '👤', 'โปรไฟล์', `${esc(S.me.name || 'ชื่อของฉัน')} · 👛 ${fmt((seller ? S.personalW : myWallet())?.balance)} ฿`)}
+    ${row(notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่') + ' · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด')}
     ${S.isAdmin ? row('sheet-users', '🛡️', 'จัดการสมาชิก', 'ดูรายชื่อและลบบัญชี · เห็นเฉพาะผู้ดูแล') : ''}
     ${row('share-app', '📤', 'แชร์แอป', 'QR และลิงก์ให้เพื่อน')}
     ${S.store?.mode === 'cloud' ? row('pf-logout', '🚪', 'ออกจากระบบ', 'กลับไปหน้าเข้าสู่ระบบ') : ''}</div>
     <p class="ver">${verText()}</p>
     <button class="btn ghost block" data-act="close">ปิด</button>`);
 }
+
+const refreshSettings = () => { if ($('#set-list') && $('#overlay').classList.contains('on')) settingsSheet(); };   // สถานะแจ้งเตือนเปลี่ยนขณะเปิดอยู่
 
 /* ================= จัดการสมาชิก (v1.70): เฉพาะผู้ดูแล · ต้องรัน SQL อัปเดต 31 ================= */
 const dayText = t => t ? new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '-';

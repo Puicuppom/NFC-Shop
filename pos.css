@@ -834,3 +834,7 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .urow-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .urow-line span { color: var(--muted); flex: none; }
 .urow-line b { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.set-list { gap: 6px; }
+.set-list .item { padding: 7px 12px; }
+.tile:only-child { grid-column: 1 / -1; }
+@media (max-width: 599px) { .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }
