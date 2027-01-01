@@ -825,7 +825,6 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .passbox { position: relative; }
 .passbox input { padding-right: 52px; }
 .passbox button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border: 0; background: none; font-size: 20px; cursor: pointer; }
-.set-ico { font-size: 26px; width: 34px; text-align: center; flex: none; }
 .ask-box p { overflow-wrap: anywhere; }
 .urow { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; }
 .urow .body b, .urow .body small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -834,7 +833,11 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .urow-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .urow-line span { color: var(--muted); flex: none; }
 .urow-line b { text-align: right; overflow-wrap: anywhere; min-width: 0; }
-.set-list { gap: 6px; }
-.set-list .item { padding: 7px 12px; }
+.set-head { display: flex; align-items: center; gap: 8px; }
+.set-head h2 { margin: 0; }
+.set-head .ver { flex: 1; margin: 0; text-align: right; }
+.set-x { border: 0; background: none; color: var(--muted); width: 44px; height: 44px; margin-right: -10px; font-size: 18px; }
+#set-list .tiles { margin-top: 4px; }
+#set-list .tile { padding: 8px 10px; }
 .tile:only-child { grid-column: 1 / -1; }
 @media (max-width: 599px) { .tile:last-child:nth-child(odd) { grid-column: 1 / -1; } }

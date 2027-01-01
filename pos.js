@@ -1104,7 +1104,7 @@ function shopInfoSheet() {
     <label class="field"><span>ชื่อร้าน</span><input id="s-name" maxlength="40" value="${esc(S.shop.name)}" /></label>
     <p class="muted" style="font-size:13px;margin-top:-4px">รหัสร้าน <b>${esc(S.me.shop)}</b></p>
     ${S.store.cleanupImages ? '<button class="btn danger-out block" data-act="clean-imgs">🧹 ลบไฟล์รูปที่ไม่ได้ใช้แล้ว</button>' : ''}
-    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="save-shopinfo">💾 บันทึก</button></div>`);
+    <div class="row">${backBtn()}<button class="btn green grow" data-act="save-shopinfo">💾 บันทึก</button></div>`);
 }
 function hoursSheet() {
   openSheet(`<h2>⏰ เวลาเปิด-ปิดร้าน</h2>
@@ -1221,7 +1221,7 @@ document.addEventListener('click', async e => {
     case 'go-jobs': S.tab = 'jobs'; $('#main').scrollTop = 0; return render();
     case 'save-shopinfo':
       await S.store.updateShop({ name: $('#s-name').value.trim() || S.shop.name });
-      closeSheet(); toast('บันทึกแล้ว ✅', 'good'); return refresh();
+      settingsSheet(); toast('บันทึกแล้ว ✅', 'good'); await refresh(); return refreshSettings();
     case 'save-hours': {
       const o = $('#s-open').value || '08:00', c = $('#s-close').value || '17:00', on = $('#s-sched').checked;
       if (on && o === c) { shake($('#s-open')); return toast('เวลาเปิดกับปิดต้องไม่เหมือนกัน'); }
@@ -1249,7 +1249,7 @@ document.addEventListener('click', async e => {
         if (S.me.role === 'seller') await S.store.updateShop({ owner_name: name });
         else await S.store.ensureWallet({ id: myWalletId(), name, role: 'buyer' });
       } catch (err) { return toast(errMsg(err), 'bad'); }
-      closeSheet(); toast('บันทึกชื่อแล้ว ✅', 'good'); return refresh();
+      settingsSheet(); toast('บันทึกชื่อแล้ว ✅', 'good'); await refresh(); return refreshSettings();
     }
     case 'clean-imgs': {
       toast('กำลังตรวจไฟล์รูป…');
@@ -1419,13 +1419,14 @@ async function boot() {
   afterAuth();
 }
 /* ---------------- ปุ่มย้อนกลับ (ปัดขอบจอ Android) ----------------
-   วาง "จุดกัน" ไว้บนประวัติเสมอ: กดย้อนกลับ → ทำทีละขั้นในแอป (ปิดหน้าต่าง → กลับแท็บหลัก → ออกจากร้าน)
+   วาง "จุดกัน" ไว้บนประวัติเสมอ: กดย้อนกลับ → ทำทีละขั้นในแอป (หน้าย่อย → ตั้งค่า → ปิดหน้าต่าง → กลับแท็บหลัก → ออกจากร้าน)
    ถ้าอยู่หน้าแรกสุดแล้ว ต้องกดซ้ำภายใน 2 วินาทีถึงจะออกจากแอป */
 let lastBackAt = 0, exiting = false;
 const pushGuard = () => { try { history.pushState({ nfc: 'guard' }, ''); } catch {} };
 function handleBack() {
   if ($('#zoom')?.classList.contains('on')) { closeZoom(); return true; }
-  if ($('#overlay').classList.contains('on')) { closeSheet(); return true; }
+  if ($('#ask')?.classList.contains('on')) { $('#ask [data-ask="0"]').click(); return true; }
+  if ($('#overlay').classList.contains('on')) { const b = $('#sheet [data-back]'); if (b) b.click(); else closeSheet(); return true; }   // หน้าย่อย → ย้อนทีละหน้า
   if ($('#help-overlay')?.classList.contains('show')) { $('#help-overlay').classList.remove('show'); return true; }
   if ($('#v-login').classList.contains('on') && S.store && S.me.role) { show('v-app'); render(); return true; }  // หน้าโปรไฟล์ → กลับเข้าแอป
   if (!$('#v-app').classList.contains('on')) return false;
@@ -1693,32 +1694,30 @@ function profileSheet() {
       <div><small class="muted">แตะรูปเพื่อเปลี่ยน</small><div class="pf-wallet">👛 Wallet ส่วนตัว <b>${fmt(w?.balance)} ฿</b></div></div></div>
     <label class="field"><span>ชื่อของฉัน (ชื่อคน)</span><input id="pf-name" maxlength="20" value="${esc(S.me.name || '')}" placeholder="เช่น น้องปุ้ย" /></label>
     <p class="muted" style="font-size:13px;margin-top:-4px">ใช้เป็นชื่อลูกค้าตอนสั่งของ และชื่อเจ้าของร้าน${S.me.role === 'seller' ? ` · ชื่อร้าน “${esc(S.shop?.name || '')}” แก้ที่ <b>⚙️ ตั้งค่า › ข้อมูลร้าน</b>` : ''}</p>
-    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn green grow" data-act="pf-save">💾 บันทึก</button></div>
+    <div class="row">${backBtn()}<button class="btn green grow" data-act="pf-save">💾 บันทึก</button></div>
 `);
 }
 
 /* ================= ตั้งค่า (v1.70): ปุ่ม ⚙️ บนหัวแอป ================= */
 function settingsSheet() {
   const seller = S.me.role === 'seller';
-  const row = (act, ico, label, sub) => `<button class="item urow" data-act="${act}"><span class="set-ico">${ico}</span><div class="body"><b>${label}</b><small>${sub}</small></div><span class="muted">›</span></button>`;
-  openSheet(`<h2>⚙️ ตั้งค่า</h2><div class="list set-list" id="set-list">
-    ${seller && S.shop ? row('sheet-shopinfo', '🏪', 'ข้อมูลร้าน', esc(S.shop.name) + ' · ชื่อและโลโก้') : ''}
-    ${row('profile', '👤', 'โปรไฟล์', `${esc(S.me.name || 'ชื่อของฉัน')} · 👛 ${fmt((seller ? S.personalW : myWallet())?.balance)} ฿`)}
-    ${row(notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่') + ' · แตะทดสอบ' : 'ปิดอยู่ · แตะเปิด')}
-    ${S.isAdmin ? row('sheet-users', '🛡️', 'จัดการสมาชิก', 'ดูรายชื่อและลบบัญชี · เห็นเฉพาะผู้ดูแล') : ''}
-    ${row('share-app', '📤', 'แชร์แอป', 'QR และลิงก์ให้เพื่อน')}
-    ${S.store?.mode === 'cloud' ? row('pf-logout', '🚪', 'ออกจากระบบ', 'กลับไปหน้าเข้าสู่ระบบ') : ''}</div>
-    <p class="ver">${verText()}</p>
-    <button class="btn ghost block" data-act="close">ปิด</button>`);
+  openSheet(`<div class="set-head"><h2>⚙️ ตั้งค่า</h2><small class="ver">${verText()}</small><button class="set-x" data-act="close" aria-label="ปิด">✕</button></div><div id="set-list">${tiles([
+    seller && S.shop && ['sheet-shopinfo', '🏪', 'ข้อมูลร้าน', 'ชื่อ · โลโก้'],
+    ['profile', '👤', 'โปรไฟล์', `${esc(S.me.name || 'ชื่อของฉัน')} · ${fmt((seller ? S.personalW : myWallet())?.balance)} ฿`],
+    [notifyOn() ? 'notify-test' : 'notify-on', notifyOn() ? '🔔' : '🔕', 'แจ้งเตือน', notifyOn() ? (S.pushOn ? 'เตือนแม้ปิดแอป' : 'เปิดอยู่ · แตะทดสอบ') : 'ปิดอยู่ · แตะเปิด'],
+    S.isAdmin && ['sheet-users', '🛡️', 'จัดการสมาชิก', 'เฉพาะผู้ดูแล'],
+    ['share-app', '📤', 'แชร์แอป', 'QR · ลิงก์'],
+    S.store?.mode === 'cloud' && ['pf-logout', '🚪', 'ออกจากระบบ', 'บัญชีนี้'],
+  ].filter(Boolean))}</div>`);
 }
-
+const backBtn = (to = 'settings', cls = '') => `<button class="btn ghost ${cls}" data-act="${to}" data-back>‹ กลับ</button>`;   // หน้าย่อย: ปุ่มย้อนกลับของมือถือก็กดปุ่มนี้ให้
 const refreshSettings = () => { if ($('#set-list') && $('#overlay').classList.contains('on')) settingsSheet(); };   // สถานะแจ้งเตือนเปลี่ยนขณะเปิดอยู่
 
 /* ================= จัดการสมาชิก (v1.70): เฉพาะผู้ดูแล · ต้องรัน SQL อัปเดต 31 ================= */
 const dayText = t => t ? new Date(t).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }) : '-';
 const userTitle = u => esc(u.shop || u.name || 'ยังไม่มีร้าน');
 async function usersSheet() {
-  const head = n => `<h2>🛡️ สมาชิก${n === undefined ? '' : ` (${n})`}</h2>`, foot = '<button class="btn ghost block" style="margin-top:12px" data-act="settings">กลับ</button>';
+  const head = n => `<h2>🛡️ สมาชิก${n === undefined ? '' : ` (${n})`}</h2>`, foot = `<div style="margin-top:12px">${backBtn('settings', 'block')}</div>`;
   openSheet(`${head()}<p class="muted" id="users-wait">กำลังโหลด…</p>${foot}`);
   const here = () => $('#users-wait') && $('#overlay').classList.contains('on');   // ปิดหรือไปหน้าอื่นระหว่างรอ → ไม่เด้งกลับมา
   try {
@@ -1737,7 +1736,7 @@ function userSheet(u) {
     <div class="ubox">${row('ร้าน', u.shop ? `${esc(u.shop)} · ${u.menus} เมนู` : 'ไม่มี')}${row('Wallet', fmt(u.wallet) + ' ฿')}${row('ลิ้นชักร้าน', fmt(u.till) + ' ฿')}
       ${row('ออเดอร์', u.orders + (u.open ? ` (ค้าง ${u.open})` : ''))}${row('เข้าระบบล่าสุด', dayText(u.last_at))}${u.access.length ? row('มีชื่อใน app_access', u.access.map(esc).join(', ')) : ''}</div>
     ${lock ? `<p class="muted">🔒 ${lock}</p>` : `<p class="muted" style="font-size:13px">ลบแล้วบัญชี ร้าน เมนู รูป และ Wallet จะหายถาวร และใช้บัญชีนี้กับแอปอื่นไม่ได้ · ออเดอร์ที่ทำกับคนอื่นยังอยู่${u.open ? ' ออเดอร์ที่ค้างจะถูกยกเลิก' : ''}</p>`}
-    <div class="row"><button class="btn ghost grow" data-act="sheet-users">กลับ</button>${lock ? '' : `<button class="btn grow" data-deluser="${esc(u.id)}">🗑 ลบสมาชิก</button>`}</div>`);
+    <div class="row">${backBtn('sheet-users', 'grow')}${lock ? '' : `<button class="btn grow" data-deluser="${esc(u.id)}">🗑 ลบสมาชิก</button>`}</div>`);
 }
 async function deleteUser(btn) {
   const u = (S.users || []).find(x => x.id === btn.dataset.deluser);
@@ -1754,7 +1753,7 @@ function shareSheet() {
   openSheet(`<h2>📤 แชร์แอป</h2>
     <a class="qrcard" href="/install" target="_blank" rel="noopener"><b>NFC</b><img src="assets/share-qr.svg" alt="QR เปิดแอป NFC"><span>สแกน หรือแตะการ์ดเพื่อเปิด</span></a>
     <p class="muted qrnote">Android เปิดด้วย Chrome · iPhone เปิดด้วย Safari</p>
-    <div class="row"><button class="btn ghost" data-act="close">ปิด</button><button class="btn ghost grow" data-act="share-copy">คัดลอกลิงก์</button><button class="btn grow" data-act="share-send">ส่งลิงก์</button></div>`);
+    <div class="row">${backBtn()}<button class="btn ghost grow" data-act="share-copy">คัดลอกลิงก์</button><button class="btn grow" data-act="share-send">ส่งลิงก์</button></div>`);
 }
 async function copyShare() {
   try { await navigator.clipboard.writeText(SHARE_URL); toast('คัดลอกลิงก์แล้ว ✅', 'good'); }
