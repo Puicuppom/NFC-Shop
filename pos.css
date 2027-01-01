@@ -819,3 +819,4 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .inst-steps li + li { margin-top: 8px; }
 .inst-steps small { color: var(--muted); }
 .ios-share { display: inline-block; width: 18px; height: 20px; vertical-align: -4px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 20' fill='none' stroke='%233b6fd1' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 12V2M5.5 5 9 1.5 12.500 5M5 8H2.500v10.500h13V8H13'/%3E%3C/svg%3E") center/contain no-repeat; }
+.avatar-pick[hidden] { display: none; }

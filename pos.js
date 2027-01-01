@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.68.1';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.69.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -44,7 +44,7 @@ const inShop = () => S.me.role === 'seller' || !!S.me.shop;
 const product = id => S.products.find(p => p.id === id);
 const cartTotal = cart => Object.entries(cart).reduce((s, [id, q]) => s + (product(+id)?.price || 0) * q, 0);
 const cartCount = cart => Object.values(cart).reduce((a, b) => a + b, 0);
-const pic = p => p?.image ? `<img src="${p.image}" alt=""${p.id ? ` data-pi="${p.id}"` : ''}>` : p?.picWait ? `<span class="picwait" data-pi="${p.id}"></span>` : esc(p?.emoji || '🍽️');
+const pic = p => p?.image ? `<img src="${esc(p.image)}" alt=""${p.id ? ` data-pi="${p.id}"` : ''}>` : p?.picWait ? `<span class="picwait" data-pi="${p.id}"></span>` : esc(p?.emoji || '🍽️');
 
 /* ---------------- ui helpers ---------------- */
 let toastT;
@@ -93,12 +93,14 @@ function errMsg(e) {
   if (m.includes('SHOP_CLOSED')) return 'ร้านปิดแล้ว สั่งไม่ได้ 🔒';
   if (m.includes('OWN_SHOP')) return 'ซื้อของร้านตัวเองไม่ได้นะ 🙅';
   if (m.includes('NOT_BILLING')) return 'ลูกค้ายังไม่ได้กดเรียกเก็บเงิน';
+  if (m.includes('PRICE_CHANGED')) return 'เมนูหรือราคาเพิ่งเปลี่ยน ลองสั่งใหม่อีกครั้ง';
+  if (/NOT_YOURS|row-level security/i.test(m)) return 'ทำได้เฉพาะร้านและบัญชีของตัวเอง';
   return 'เกิดข้อผิดพลาด: ' + m;
 }
 
 /* ---------------- login ---------------- */
 $('#in-name').value = S.me.name || '';
-const avatarHtml = (src, fallback = '🙂') => src ? `<img src="${src}" alt="">` : `<span>${fallback}</span>`;
+const avatarHtml = (src, fallback = '🙂') => src ? `<img src="${esc(src)}" alt="">` : `<span>${fallback}</span>`;
 const renderLoginAvatar = () => { $('#btn-avatar').innerHTML = avatarHtml(S.me.avatar); };
 renderLoginAvatar();
 $('#btn-avatar').onclick = () => { S.pickFor = 'avatar'; $('#file-pick').click(); };
@@ -657,9 +659,9 @@ function vShops() {
   const closedWithOrders = Object.keys(by).filter(c => !openCodes.has(c));
   const card = (sh, open) => `
       <button class="shopcard${by[sh.code] ? ' has-order' : ''}${by[sh.code]?.served ? ' hot' : ''}${open ? '' : ' closed'}" ${by[sh.code] && (!open || by[sh.code].served) ? `data-goorder="${esc(sh.code)}"` : `data-shop="${esc(sh.code)}"`}>
-        <div class="thumb"><img src="${sh.logo || 'assets/icon-192.png'}" alt=""></div>
+        <div class="thumb"><img src="${esc(sh.logo || 'assets/icon-192.png')}" alt=""></div>
         <div class="body"><b>${esc(sh.name || sh.code)}</b>
-          ${by[sh.code] ? orderTag(by[sh.code]) : `<small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${sh.owner_avatar}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small>`}</div>
+          ${by[sh.code] ? orderTag(by[sh.code]) : `<small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${esc(sh.owner_avatar)}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small>`}</div>
         ${open ? `<span class="openpill">🟢 เปิด${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)}</small>` : ''}</span>` : '<span class="closedpill">🔴 ปิด</span>'}</button>`;
   return `<div class="hello-row"><p class="hello">สวัสดี ${esc(S.me.name)} 👋 · 👛 ${fmt(myWallet()?.balance)} ฿</p><button class="btn sm soft" data-act="my-shop">🧑‍🍳 ร้านของฉัน</button></div>
     <h4 class="shops-h">🏪 ร้านที่เปิดอยู่ <span class="count">${shops.length}</span></h4>
@@ -731,7 +733,7 @@ async function payCart() {
 function receipt(oid, items, total, note) {
   return `<div class="receipt"><div class="big">🧾</div><div>ออเดอร์</div><div class="no">#${oid}</div>
     <p class="muted">${note}</p>
-    <table>${items.map(i => `<tr><td>${esc(i.emoji || '')} ${esc(i.name)} ×${i.qty}</td><td>${fmt(i.price * i.qty)}</td></tr>`).join('')}
+    <table>${items.map(i => `<tr><td>${esc(i.emoji || '')} ${esc(i.name)} ×${+i.qty || 0}</td><td>${fmt(i.price * i.qty)}</td></tr>`).join('')}
     <tr><td><b>รวม</b></td><td><b>${fmt(total)} ฿</b></td></tr></table>
     <p class="muted" style="font-size:12px">* เงินจำลอง ไม่มีการจ่ายเงินจริง</p></div>
     <button class="btn block" style="margin-top:12px" data-act="close">ตกลง</button>`;
@@ -759,7 +761,7 @@ function otherShopsStrip() {
   const codes = Object.keys(by); if (!codes.length) return '';
   return `<div class="others"><small class="muted">ออเดอร์ที่ร้านอื่น</small>${codes.map(c => {
     const info = S.shopInfo?.[c] || S.openShops?.find(s => s.code === c) || {};
-    return `<button class="other-row${by[c].served ? ' hot' : ''}" data-goorder="${esc(c)}"><img src="${info.logo || 'assets/icon-192.png'}" alt=""><span class="grow"><b>${esc(info.name || S.shopNames?.[c] || c)}</b>${orderTag(by[c])}</span><span class="go">›</span></button>`;
+    return `<button class="other-row${by[c].served ? ' hot' : ''}" data-goorder="${esc(c)}"><img src="${esc(info.logo || 'assets/icon-192.png')}" alt=""><span class="grow"><b>${esc(info.name || S.shopNames?.[c] || c)}</b>${orderTag(by[c])}</span><span class="go">›</span></button>`;
   }).join('')}</div>`;
 }
 function vMyOrders() {
@@ -776,7 +778,7 @@ function vMyOrders() {
 }
 function walletCard(w, title) {
   return `<div class="wcard"><div class="lbl">${title}</div><div class="bal">${fmt(w?.balance)} ฿</div>
-    <div class="who"><img src="${(w?.role === 'buyer' ? w?.avatar : S.shop?.logo) || 'assets/favicon.png'}" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
+    <div class="who"><img src="${esc((w?.role === 'buyer' ? w?.avatar : S.shop?.logo) || 'assets/favicon.png')}" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
 }
 function txnList(limit) {
   if (!S.txns.length) return '<p class="muted center">ยังไม่มีรายการ</p>';
@@ -1093,7 +1095,7 @@ function vShopInfo() {
 }
 function shopInfoSheet() {
   openSheet(`<h2>🏪 ข้อมูลร้าน</h2>
-    <div class="imgpick"><div class="preview logo-prev">${S.shop.logo ? `<img src="${S.shop.logo}" alt="">` : '<img src="assets/icon-192.png" alt="">'}</div>
+    <div class="imgpick"><div class="preview logo-prev">${S.shop.logo ? `<img src="${esc(S.shop.logo)}" alt="">` : '<img src="assets/icon-192.png" alt="">'}</div>
       <div class="grow"><b>โลโก้ร้าน</b><br><small class="muted">ขึ้นในรายการร้านให้คนซื้อเห็น</small><br>
       <button class="btn sm soft" style="margin-top:6px" data-act="pick-logo">📷 ใส่โลโก้</button>
       ${S.shop.logo ? '<button class="btn sm ghost" style="margin-top:6px" data-act="rm-logo">ใช้โลโก้ NFC</button>' : ''}</div></div>
@@ -1301,18 +1303,46 @@ window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTi
 
 /* ---------------- auth + boot ---------------- */
 function show(id) { document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === id)); }
+let signupMode = false, signupOk = false;
+function authMode(signup) {
+  signupMode = signup;
+  $('#auth-title').textContent = $('#auth-btn').textContent = signup ? 'สมัครสมาชิก' : 'เข้าสู่ระบบ';
+  $('#auth-pass').autocomplete = signup ? 'new-password' : 'current-password';
+  $('#auth-pass').minLength = signup ? 6 : 0;
+  $('#auth-hint').hidden = !signup;
+  $('#auth-toggle').textContent = signup ? 'มีบัญชีแล้ว เข้าสู่ระบบ' : 'ยังไม่มีบัญชี สมัครสมาชิก';
+  $('#auth-msg').textContent = '';
+}
+$('#auth-toggle').onclick = () => authMode(!signupMode);
+// หน้าเข้าสู่ระบบ: ปุ่มสมัครขึ้นเมื่อฐานข้อมูลแยกร้านของแต่ละคนแล้ว (SQL อัปเดต 25)
+function showAuth() {
+  show('v-auth');
+  if (!signupOk) S.store.signupReady?.().then(ok => { signupOk = ok; $('#auth-toggle').hidden = !ok; }).catch(() => {});
+}
+function authErr(err) {
+  const c = err.code || '', m = err.message || '';
+  if (/NET_TIMEOUT|Failed to fetch|Load failed|NetworkError/i.test(m)) return 'เน็ตช้าหรือหลุด ลองใหม่อีกครั้ง';
+  if (c === 'invalid_credentials' || m === 'Invalid login credentials') return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+  if (c === 'email_not_confirmed') return 'ยังไม่ได้ยืนยันอีเมล เปิดอีเมลแล้วกดลิงก์ยืนยันก่อน';
+  if (c === 'user_already_exists' || c === 'email_exists') return 'อีเมลนี้มีบัญชีแล้ว เข้าสู่ระบบด้วยรหัสผ่านเดิมได้เลย';
+  if (c === 'signup_disabled') return 'ตอนนี้ยังไม่เปิดรับสมัคร';
+  if (c === 'weak_password') return 'รหัสผ่านเดาง่ายไป ลองให้ยาวขึ้นหรือผสมตัวเลข';
+  if (c === 'email_address_invalid' || c === 'validation_failed') return 'อีเมลไม่ถูกต้อง';
+  if (c === 'email_address_not_authorized') return 'ระบบยังส่งอีเมลยืนยันให้อีเมลนี้ไม่ได้ แจ้งคนดูแลแอป';
+  if (/rate_limit/.test(c)) return 'มีคนสมัครหลายครั้งเกินไป รอสักครู่แล้วลองใหม่';
+  return (signupMode ? 'สมัครไม่สำเร็จ: ' : 'เข้าสู่ระบบไม่สำเร็จ: ') + m;
+}
 $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const btn = $('#auth-btn'); btn.disabled = true; $('#auth-msg').textContent = 'กำลังเข้าสู่ระบบ…';
+  const btn = $('#auth-btn'), say = t => { $('#auth-msg').textContent = t; }, email = $('#auth-email').value.trim(), pass = $('#auth-pass').value;
+  btn.disabled = $('#auth-toggle').disabled = true; say(signupMode ? 'กำลังสมัคร…' : 'กำลังเข้าสู่ระบบ…');
   try {
-    await S.store.signIn($('#auth-email').value.trim(), $('#auth-pass').value);
-    $('#auth-pass').value = ''; $('#auth-msg').textContent = '';
-    afterAuth();
-  } catch (err) {
-    $('#auth-msg').textContent = 'เข้าสู่ระบบไม่สำเร็จ: ' + (err.message === 'Invalid login credentials' ? 'อีเมลหรือรหัสผ่านไม่ถูกต้อง' : err.message);
-    shake($('#auth-form'));
-  }
-  btn.disabled = false;
+    const r = signupMode ? await S.store.signUp(email, pass) : (await S.store.signIn(email, pass), 'in');
+    if (r === 'in') { $('#auth-pass').value = ''; say(''); afterAuth(); }
+    else if (r === 'exists') { authMode(false); say('อีเมลนี้มีบัญชีแล้ว เข้าสู่ระบบด้วยรหัสผ่านเดิมได้เลย'); }
+    else { authMode(false); say(`ส่งลิงก์ยืนยันไปที่ ${email} แล้ว กดลิงก์ในอีเมลเพื่อเริ่มใช้งาน`); }
+  } catch (err) { say(authErr(err)); shake($('#auth-form')); }
+  btn.disabled = $('#auth-toggle').disabled = false;
 });
 $('#btn-logout').onclick = async () => {
   if (!(await ask('ออกจากระบบ?', { ok: 'ออกจากระบบ', danger: true }))) return;
@@ -1324,6 +1354,7 @@ $('#btn-logout').onclick = async () => {
 };
 async function afterAuth() {
   if (S.store.mode === 'cloud' && S.store.claimAccount) {
+    show('v-splash');
     try {   // ผูกเครื่องนี้กับบัญชีอีเมล: เครื่องแรกที่เข้าระบบ = ร้าน/กระเป๋าของบัญชี เครื่องอื่นใช้ร้านเดียวกัน
       const acc = await S.store.claimAccount({ device: deviceId, name: S.me.name || null, avatar: S.me.avatar || null });
       if (acc?.device_id) {
@@ -1336,7 +1367,10 @@ async function afterAuth() {
         if (acc.avatar) S.me.avatar = acc.avatar;
         saveMe(); $('#in-name').value = S.me.name || ''; renderLoginAvatar();
       }
-    } catch (e) { console.warn('account', e); }   // ยังไม่ได้รัน SQL อัปเดต 16 → ใช้แบบผูกกับเครื่องไปก่อน
+    } catch (e) {
+      console.warn('account', e);
+      if (!/could not find the function|does not exist|schema cache/i.test(e.message)) return splashStuck(errMsg(e));   // ไม่รู้ว่าเป็นบัญชีไหน → อย่าเพิ่งเข้าร้าน
+    }   // ยังไม่ได้รัน SQL อัปเดต 16 → ใช้แบบผูกกับเครื่องไปก่อน
   }
   $('#btn-logout').hidden = S.store.mode !== 'cloud';
   // เปิดแอปทุกครั้ง: เข้าร้านตัวเอง (โหมดคนขาย) ก่อนเสมอ
@@ -1354,14 +1388,19 @@ function splashStuck(msg) {
   $('#splash-msg').innerHTML = `${esc(msg)}<br><button class="btn sm" style="margin-top:8px" onclick="location.reload()">ลองใหม่</button>`;
   $('.splash .dots')?.remove();
 }
+// กลับมาจากลิงก์ยืนยันในอีเมล: #access_token=… (ไลบรารีจัดการเอง) หรือ #error=…
+const linkErr = /[#&]error(_code)?=/.test(location.hash);
+let fromLink = /[#&](access_token|error)=/.test(location.hash);
 async function boot() {
   S.store = await createStore();
   S.store.onPics = onPics;
   if (S.store.mode === 'cloud') {
-    S.store.onAuth(ev => { if (ev === 'SIGNED_OUT') { clearInterval(heartbeatT); show('v-auth'); } });
+    S.store.onAuth(ev => { if (ev === 'SIGNED_OUT') { clearInterval(heartbeatT); showAuth(); } });
     if (!(await S.store.session())) {
       if (S.me.avatar) { $('#auth-av').hidden = false; $('#auth-av img').src = S.me.avatar; }
-      return show('v-auth');
+      showAuth();
+      if (linkErr) $('#auth-msg').textContent = 'ลิงก์ยืนยันหมดอายุหรือถูกใช้แล้ว ลองเข้าสู่ระบบ ถ้าไม่ได้ให้สมัครใหม่';
+      return;
     }
   }
   afterAuth();
@@ -1384,6 +1423,7 @@ function handleBack() {
 }
 window.addEventListener('popstate', () => {
   if (exiting) return;
+  if (fromLink) { fromLink = false; pushGuard(); return; }   // ไลบรารีเพิ่งล้าง # ออกจากที่อยู่ ไม่ใช่การกดย้อนกลับ
   if (handleBack()) { pushGuard(); return; }
   if (Date.now() - lastBackAt < 2000) { exiting = true; history.back(); return; }
   lastBackAt = Date.now(); toast('กดย้อนกลับอีกครั้งเพื่อออกจากแอป'); pushGuard();
@@ -1417,7 +1457,7 @@ function openZoom(id) {
   if (!el) { el = document.createElement('div'); el.id = 'zoom'; el.className = 'zoom-overlay'; document.body.appendChild(el); zBind(el); }
   const hd = p.image_hd, ready = hd && HD.get(hd)?.ok;
   el.innerHTML = `<button class="zoom-x" data-zclose aria-label="ปิด">✕</button>
-    <div class="zoom-stage" id="zoom-stage">${p.image || p.picWait ? `<img id="zoom-img" src="${ready ? hdSrc(hd) : p.image || BLANK}" alt="" draggable="false" class="${!ready && (hd || !p.image) ? 'wait' : ''}${!p.image && !ready ? ' nopic' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
+    <div class="zoom-stage" id="zoom-stage">${p.image || p.picWait ? `<img id="zoom-img" src="${esc(ready ? hdSrc(hd) : p.image || BLANK)}" alt="" draggable="false" class="${!ready && (hd || !p.image) ? 'wait' : ''}${!p.image && !ready ? ' nopic' : ''}">` : `<div id="zoom-img" class="zoom-emoji">${esc(p.emoji || '🍽️')}</div>`}
       ${!ready && (hd || p.picWait) ? '<div class="zoom-spin" id="zoom-spin"></div>' : ''}</div>
     <div class="zoom-bar"><div><b>${esc(p.name)}</b><span>${fmt(p.price)} ฿</span></div>
       ${S.me.role === 'seller' ? `<button class="btn" data-zedit="${p.id}">✏️ แก้ไขเมนู</button>`

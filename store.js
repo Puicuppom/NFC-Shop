@@ -327,6 +327,13 @@ class SupaStore {
   withAv(w) { return w ? { ...w, avatar: this.mem.w.get(w.id)?.v ?? w.avatar ?? null } : w; }
   async session() { return (await this.sb.auth.getSession()).data.session; }
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); if (error) throw error; }
+  // 'in' = เข้าใช้ได้เลย · 'confirm' = ต้องกดลิงก์ในอีเมลก่อน · 'exists' = อีเมลนี้มีบัญชีแล้ว
+  async signUp(email, password) {
+    const { data, error } = await this.sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + '/' } });
+    if (error) throw error;
+    return data.session ? 'in' : data.user?.identities?.length === 0 ? 'exists' : 'confirm';
+  }
+  async signupReady() { const { data } = await this.sb.rpc('nfc_signup_ready'); return data === true; }
   async signOut() { await this.sb.auth.signOut(); }
   async claimAccount({ device, name, avatar }) { return this.ok(await this.sb.rpc('nfc_claim_account', { p_device: device, p_name: name, p_avatar: avatar })); }
   async updateAccount({ name, avatar }) { this.ok(await this.sb.rpc('nfc_update_account', { p_name: name, p_avatar: avatar })); }
