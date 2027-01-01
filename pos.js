@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive, thaiDay, addDays, soldDay, PAID } from './store.js?v=1.72.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive, thaiDay, addDays, soldDay, PAID } from './store.js?v=1.74.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -515,7 +515,7 @@ $('#tabs').addEventListener('click', e => {
   const b = e.target.closest('[data-tab]'); if (!b) return;
   S.tab = b.dataset.tab; S.dirty = {}; document.activeElement?.blur?.(); $('#main').scrollTop = 0; render();
 });
-$('#wallet-chip').onclick = () => { if (!inShop()) return; S.tab = S.me.role === 'seller' ? 'shopinfo' : 'wallet'; render(); };
+$('#wallet-chip').onclick = () => { if (!inShop()) return S.me.role ? salesSheet('wallet') : null; S.tab = S.me.role === 'seller' ? 'shopinfo' : 'wallet'; render(); };
 
 // เมนูลูกค้า: จัดกลุ่มตามหมวด (เรียงตามลำดับที่คนขายเพิ่ม) ในแต่ละหมวดของที่ยังขายอยู่มาก่อน ของหมดไว้ท้าย
 function menuGroups() {
@@ -666,7 +666,7 @@ function vShops() {
         <div class="body"><b>${esc(sh.name || sh.code)}</b>
           ${by[sh.code] ? orderTag(by[sh.code]) : `<small class="owner">${sh.owner_avatar ? `<img class="mini-av" src="${esc(sh.owner_avatar)}" alt="">` : '🧑‍🍳'} ${esc(sh.owner_name || 'คนขาย')} · ${sh.menu_count} เมนู</small>`}</div>
         ${open ? `<span class="openpill">🟢 เปิด${sh.sched_on ? `<br><small>ถึง ${hm(sh.sched_close)}</small>` : ''}</span>` : '<span class="closedpill">🔴 ปิด</span>'}</button>`;
-  return `<div class="hello-row"><p class="hello">สวัสดี ${esc(S.me.name)} 👋 · 👛 ${fmt(myWallet()?.balance)} ฿</p><button class="btn sm soft" data-act="my-shop">🧑‍🍳 ร้านของฉัน</button></div>
+  return `<div class="hello-row"><p class="hello">👋 ${esc(S.me.name)}</p><button class="btn sm soft" data-act="sheet-history">📜 ประวัติ Wallet</button><button class="btn sm soft" data-act="my-shop">🧑‍🍳 ร้านของฉัน</button></div>
     <h4 class="shops-h">🏪 ร้านที่เปิดอยู่ <span class="count">${shops.length}</span></h4>
     ${shops.length ? `<div class="list">${shops.map(sh => card(sh, true)).join('')}</div>`
       : `<div class="empty"><div class="big wait">🏪</div>ยังไม่มีร้านเปิด<br>รอคนขายกด “เปิดร้าน” แล้วร้านจะขึ้นตรงนี้เอง</div>`}
@@ -783,10 +783,10 @@ function walletCard(w, title) {
   return `<div class="wcard"><div class="lbl">${title}</div><div class="bal">${fmt(w?.balance)} ฿</div>
     <div class="who"><img src="${esc((w?.role === 'buyer' ? w?.avatar : S.shop?.logo) || 'assets/favicon.png')}" alt="">${esc(w?.name || '')}</div><div class="fake">NFC Wallet · เงินจำลอง</div></div>`;
 }
-function txnList(limit) {
-  if (!S.txns.length) return '<p class="muted center">ยังไม่มีรายการ</p>';
+function txnList(limit, rows = S.txns) {
+  if (!rows.length) return '<p class="muted center">ยังไม่มีรายการ</p>';
   const icon = { topup: '➕', pay: '🛒', sale: '💰', refund: '↩️', adjust: '✏️', withdraw: '💸', daily: '🎁', job: '💪' };
-  return `<div class="list txns">${S.txns.slice(0, limit || 100).map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
+  return `<div class="list txns">${rows.slice(0, limit || 100).map(t => `<div class="item"><div class="thumb">${icon[t.kind] || '•'}</div>
     <div class="body"><b>${esc(t.note || t.kind)}</b><small>${dateStr(t.created_at)}</small></div>
     <span class="${t.amount >= 0 ? 'amt-plus' : 'amt-minus'}">${t.amount >= 0 ? '+' : ''}${fmt(t.amount)}</span></div>`).join('')}</div>`;
 }
@@ -845,7 +845,7 @@ function vWallet() {
       <div class="lbl">ยอดเงินคงเหลือ</div><div class="bal">${fmt(w?.balance)} ฿</div>
       <div class="daily-chip">🎁 ค่าขนม ${fmt(DAILY_AMOUNT)} ฿/วัน · ${dailyText()}</div></div>
     <h4>ล่าสุด</h4>${txnList(3)}
-    ${tiles([['sheet-history', '📜', 'ประวัติเงิน', 'ทั้งหมด']])}
+    ${tiles([['sheet-history', '📜', 'ประวัติ Wallet', 'วันนี้ · 7 วัน · 30 วัน']])}
     <p class="ver">${verText()}</p>`;
 }
 
@@ -1121,29 +1121,25 @@ function customersSheet() {
       : '<p class="muted">ยังไม่มีลูกค้า เปิดร้านแล้วให้เพื่อนเลือก “คนซื้อ”</p>'}
     <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
 }
-function historySheet() {
-  openSheet(`<h2>📜 ประวัติเงิน</h2>${txnList()}
-    <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
-}
-
-/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / 30 วัน / เลือกวัน ================= */
+/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / 30 วัน / เลือกวัน · mode 'wallet' (v1.74) = ประวัติ Wallet คนซื้อ ทุกร้านรวมกัน ================= */
 // range = '1' | '7' | '30' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
-const sales = { range: '1', cache: new Map(), err: null };
-const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === 'seller';
+const sales = { mode: 'sales', range: '1', cache: new Map(), err: null };
+const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === (sales.mode === 'wallet' ? 'buyer' : 'seller');
 function salesSpan() {
   const today = thaiDay(), n = +sales.range;
   return n ? { from: addDays(today, 1 - n), to: today, n } : { from: sales.range, to: sales.range, n: 1 };
 }
-const salesKey = ({ from, to }) => `${S.me.shop}|${from}|${to}`;
+const salesKey = ({ from, to }) => `${sales.mode}|${sales.mode === 'wallet' ? myWalletId() : S.me.shop}|${from}|${to}`;
 const dayLabel = (day, opt) => new Date(day + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', ...opt });
 const D_LONG = { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }, D_SHORT = { day: 'numeric', month: 'short' };
-function salesSheet() {
-  sales.range = '1'; sales.cache.clear();
-  openSheet(`<div class="shead"><h2>📊 สรุปยอดขาย</h2><small id="sales-day" aria-live="polite"></small></div>
+function salesSheet(mode = 'sales') {
+  const wallet = mode === 'wallet';
+  sales.mode = mode; sales.range = '1'; sales.cache.clear();
+  openSheet(`<div class="shead"><h2>${wallet ? '📜 ประวัติ Wallet' : '📊 สรุปยอดขาย'}</h2><small id="sales-day" aria-live="polite"></small></div>
     <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน'], ['30', '30 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
       <label class="scal" title="เลือกวัน"><span aria-hidden="true">📅</span><input type="date" id="sales-date" aria-label="เลือกวัน" max="${thaiDay()}"></label></div>
-    <div id="sales-body"></div>
-    <details class="fold"><summary>เงินเข้า-ออกลิ้นชักล่าสุด</summary><div id="sales-txns"></div></details>
+    <div id="sales-body"${wallet ? ' class="wal"' : ''}></div>
+    ${wallet ? '' : '<details class="fold"><summary>เงินเข้า-ออกลิ้นชักล่าสุด</summary><div id="sales-txns"></div></details>'}
     <button class="btn ghost block" style="margin-top:8px" data-act="close">ปิด</button>`);
   const inp = $('#sales-date');
   inp.onclick = () => { try { inp.showPicker(); } catch {} };   // คอมพิวเตอร์: แตะตรงไหนของไอคอนก็เปิดปฏิทิน
@@ -1154,7 +1150,7 @@ function pickSales(range) { sales.range = range === thaiDay() ? '1' : range; sal
 async function loadSales() {
   const span = salesSpan(), key = salesKey(span);
   sales.err = null; sales.cache.set(key, null); paintSales();   // null = กำลังโหลด
-  try { sales.cache.set(key, await S.store.listSales(span.from, span.to)); }
+  try { sales.cache.set(key, sales.mode === 'wallet' ? await S.store.listTxnsIn(myWalletId(), span.from, span.to) : await S.store.listSales(span.from, span.to)); }
   catch (e) { sales.cache.delete(key); if (key === salesKey(salesSpan())) sales.err = errMsg(e); }
   paintSales();
 }
@@ -1164,12 +1160,13 @@ function paintSales() {
   document.querySelectorAll('[data-srange]').forEach(b => { b.classList.toggle('on', b.dataset.srange === sales.range); b.setAttribute('aria-pressed', b.dataset.srange === sales.range); });
   $('.scal').classList.toggle('on', custom);
   if (document.activeElement !== $('#sales-date')) $('#sales-date').value = custom ? sales.range : '';
-  setHTML($('#sales-txns'), txnList());
+  if ($('#sales-txns')) setHTML($('#sales-txns'), txnList());
   setText($('#sales-day'), span.n > 1 ? `${dayLabel(span.from, D_SHORT)} – ${dayLabel(span.to, { ...D_SHORT, year: '2-digit' })}` : dayLabel(span.to, D_LONG));
   const rows = sales.cache.get(key);
   if (!rows && sales.err) return setHTML($('#sales-body'), `<div class="sbox empty">${esc(sales.err)}<br><button class="btn sm" data-act="sales-retry">ลองใหม่</button></div>`);
   if (rows === undefined) return loadSales();
   if (rows === null) return setHTML($('#sales-body'), `<div class="sk-bar" style="height:74px"></div><div class="sk-bar" style="height:150px"></div>`);
+  if (sales.mode === 'wallet') return setHTML($('#sales-body'), walletBody(span, rows, custom));
   // ข้อมูลสด: ออเดอร์ล่าสุดใน S.orders ทับของที่โหลดไว้
   const all = new Map(rows.map(o => [o.id, o])); S.orders.forEach(o => all.set(o.id, o));
   const list = [...all.values()].filter(o => PAID.includes(o.status) && soldDay(o) >= span.from && soldDay(o) <= span.to);
@@ -1182,6 +1179,28 @@ function paintSales() {
     ${top.length ? `<h4>ขายดี</h4><div class="sbox stop">${top.slice(0, span.n > 1 ? 3 : 5).map((m, i) => `<div><i>${i + 1}</i><span>${esc(m.emoji || '🍽️')} ${esc(m.name)}</span><small>${fmt(m.qty)} ชิ้น</small><b>${fmt(m.sum)} ฿</b></div>`).join('')}</div>`
       : `<div class="sbox empty">ยังไม่มียอดขาย${span.n > 1 ? 'ในช่วงนี้' : custom ? 'ในวันที่เลือก' : 'วันนี้'}</div>`}`);
 }
+function walletBody(span, rows, custom) {
+  const all = new Map(rows.map(t => [t.id, t])); S.txns.forEach(t => all.set(t.id, t));   // รายการใหม่เติมจาก S.txns
+  const list = [...all.values()].filter(t => thaiDay(t.created_at) >= span.from && thaiDay(t.created_at) <= span.to).sort((a, b) => b.id - a.id);
+  const sum = f => list.filter(f).reduce((s, t) => s + Math.abs(t.amount), 0), max = 200;
+  return `<div class="sbox wsum"><div><small><i class="in"></i>เงินเข้า</small><b>${fmt(sum(t => t.amount > 0))} ฿</b></div><div><small><i class="out"></i>เงินออก</small><b>${fmt(sum(t => t.amount < 0))} ฿</b></div></div>
+    ${span.n > 1 ? walletChart(span, list) : ''}
+    ${list.length ? `<h4>รายการ <span class="count">${list.length}</span></h4>${txnList(max, list)}${list.length > max ? `<p class="muted center">แสดง ${max} รายการล่าสุด ดูที่เหลือโดยแตะแท่งหรือเลือกวัน</p>` : ''}`
+      : `<div class="sbox empty">ไม่มีเงินเข้า-ออก${span.n > 1 ? 'ในช่วงนี้' : custom ? 'ในวันที่เลือก' : 'วันนี้'}</div>`}`;
+}
+// แท่งขึ้น = เงินเข้า แท่งลง = เงินออก (สเกลเดียวกัน) แตะ = ดูวันนั้น
+function walletChart({ from, n }, list) {
+  const days = Array.from({ length: n }, (_, i) => ({ day: addDays(from, i), in: 0, out: 0 }));
+  const by = new Map(days.map(d => [d.day, d])); list.forEach(t => { by.get(thaiDay(t.created_at))[t.amount > 0 ? 'in' : 'out'] += Math.abs(t.amount); });
+  const max = Math.max(...days.map(d => Math.max(d.in, d.out))); if (!max) return '';
+  const top = { in: Math.max(...days.map(d => d.in)), out: Math.max(...days.map(d => d.out)) }, peak = { in: days.findIndex(d => d.in === top.in), out: days.findIndex(d => d.out === top.out) };
+  const bar = (d, i, k) => `<span class="bar ${k}"><i style="height:${d[k] ? Math.max(4, d[k] / max * 100).toFixed(1) : 0}%">${d[k] && (n === 7 || i === peak[k]) ? `<em>${fmtShort(d[k])}</em>` : ''}</i></span>`;
+  return `<div class="sbox schart wchart n${n}">${days.map((d, i) => {
+    const tip = `${dayLabel(d.day, { weekday: 'short', ...D_SHORT })} · เข้า ${fmt(d.in)} ฿ · ออก ${fmt(d.out)} ฿`;
+    return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}">${bar(d, i, 'in')}${bar(d, i, 'out')}
+      <small>${dayTick(d.day, i, n)}</small></button>`; }).join('')}</div>`;
+}
+const dayTick = (day, i, n) => n === 7 ? `${dayLabel(day, { weekday: 'short' })}<br>${dayLabel(day, { day: 'numeric' })}` : (n - 1 - i) % 7 === 0 ? dayLabel(day, D_SHORT) : '';
 // แท่งยอดขายรายวัน แตะแท่ง = ดูวันนั้น
 function salesChart({ from, n }, list) {
   const days = Array.from({ length: n }, (_, i) => ({ day: addDays(from, i), sum: 0, cnt: 0 }));
@@ -1190,9 +1209,9 @@ function salesChart({ from, n }, list) {
   const peak = days.findIndex(d => d.sum === max);
   return `<div class="sbox schart n${n}">${days.map((d, i) => {
     const tip = `${dayLabel(d.day, { weekday: 'short', ...D_SHORT })} · ${fmt(d.sum)} ฿ · ${d.cnt} ออเดอร์`;
-    const val = n === 7 ? d.sum > 0 : i === peak, lab = n === 7 || (n - 1 - i) % 7 === 0;
+    const val = n === 7 ? d.sum > 0 : i === peak;
     return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}"><span class="bar"><i style="height:${d.sum ? Math.max(3, d.sum / max * 100).toFixed(1) : 0}%">${val ? `<em>${fmtShort(d.sum)}</em>` : ''}</i></span>
-      <small>${lab ? (n === 7 ? `${dayLabel(d.day, { weekday: 'short' })}<br>` : '') + dayLabel(d.day, n === 7 ? { day: 'numeric' } : D_SHORT) : ''}</small></button>`; }).join('')}</div>`;
+      <small>${dayTick(d.day, i, n)}</small></button>`; }).join('')}</div>`;
 }
 
 /* ---------------- event delegation ---------------- */
@@ -1285,7 +1304,7 @@ document.addEventListener('click', async e => {
     case 'sheet-shopinfo': return shopInfoSheet();
     case 'sheet-hours': return hoursSheet();
     case 'sheet-customers': return customersSheet();
-    case 'sheet-history': return historySheet();
+    case 'sheet-history': return salesSheet('wallet');
     case 'sheet-sales': return salesSheet();
     case 'sales-retry': return loadSales();
     case 'new-job': return editJobSheet({ emoji: '💪' });

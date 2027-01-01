@@ -878,3 +878,22 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .stop span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stop small { color: var(--muted); }
 .stop b { text-align: right; }
+
+/* ประวัติ Wallet (v1.74): ใช้โครงเดียวกับสรุปยอดขาย รายการเลื่อนอยู่ข้างใน ปุ่มช่วงวันกับปุ่มปิดอยู่กับที่ */
+.sheet:has(#sales-body.wal) { display: flex; flex-direction: column; overflow: hidden; }
+.sheet:has(#sales-body.wal) > * { flex: none; }
+.sheet #sales-body.wal { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding-bottom: 4px; }
+@media (max-width: 699px) { .sheet #sales-body.wal { flex: 1 1 0; } }
+.wsum { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 8px 14px; }
+.wsum small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.wsum small i { width: 10px; height: 10px; border-radius: 3px; }
+.wsum b { font-size: 24px; line-height: 1.2; }
+.wsum i.in, .wchart .bar.in i { background: var(--green); }
+.wsum i.out, .wchart .bar.out i { background: var(--red); }
+.wchart .bar { height: 44px; }
+.wchart .bar.out { align-items: flex-start; border: 0; height: 60px; padding-bottom: 16px; }
+.wchart .bar.out i { border-radius: 0 0 4px 4px; }
+.wchart .bar.out em { bottom: auto; top: calc(100% + 1px); }
+.wchart button:hover .bar.in i, .wchart button:focus-visible .bar.in i { background: #1f7a44; }
+.hello-row .hello { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hello-row .btn { flex: none; }

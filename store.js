@@ -217,6 +217,7 @@ class LocalStore {
     }
     this.write(db);
   }
+  async listTxnsIn(walletId, from, to) { return this.db().txns.filter(t => t.wallet_id === walletId && thaiDay(t.created_at) >= from && thaiDay(t.created_at) <= to); }
   async listTxns(walletId) { return this.db().txns.filter(t => t.wallet_id === walletId).sort((a, b) => b.id - a.id).slice(0, 100); }
   subscribe(cb) {
     this._cb = cb;
@@ -482,10 +483,18 @@ class SupaStore {
   // ออเดอร์ของคนซื้อทุกร้าน (ไว้แจ้งเตือนแม้ไม่ได้อยู่ในร้านนั้น)
   // ออเดอร์ที่รับเงินแล้วในช่วงวัน (เวลาไทย รวมวันแรกและวันสุดท้าย) เอาเฉพาะคอลัมน์ที่ใช้สรุปยอด
   async listSales(from, to) {
-    const a = `"${from}T00:00:00+07:00"`, b = `"${addDays(to, 1)}T00:00:00+07:00"`, rows = [];
-    for (let i = 0; ; i += 1000) {   // ฐานข้อมูลส่งให้ครั้งละไม่เกิน 1,000 แถว
-      const part = this.ok(await this.sb.from('nfc_orders').select('id,status,total,items,paid_at,created_at').eq('shop', this.shop).in('status', PAID)
-        .or(`and(paid_at.gte.${a},paid_at.lt.${b}),and(paid_at.is.null,created_at.gte.${a},created_at.lt.${b})`).order('id', { ascending: false }).range(i, i + 999));
+    const a = `"${from}T00:00:00+07:00"`, b = `"${addDays(to, 1)}T00:00:00+07:00"`;
+    return this.pages(() => this.sb.from('nfc_orders').select('id,status,total,items,paid_at,created_at').eq('shop', this.shop).in('status', PAID)
+        .or(`and(paid_at.gte.${a},paid_at.lt.${b}),and(paid_at.is.null,created_at.gte.${a},created_at.lt.${b})`));
+  }
+  // รายการเงินเข้า-ออกของ Wallet ในช่วงวัน (เวลาไทย) รวมทุกร้าน
+  async listTxnsIn(walletId, from, to) {
+    return this.pages(() => this.sb.from('nfc_txns').select('id,amount,kind,note,created_at').eq('wallet_id', walletId)
+      .gte('created_at', `${from}T00:00:00+07:00`).lt('created_at', `${addDays(to, 1)}T00:00:00+07:00`));
+  }
+  async pages(query) {   // ฐานข้อมูลส่งให้ครั้งละไม่เกิน 1,000 แถว
+    for (let i = 0, rows = []; ; i += 1000) {
+      const part = this.ok(await query().order('id', { ascending: false }).range(i, i + 999));
       rows.push(...part); if (part.length < 1000) return rows;
     }
   }
