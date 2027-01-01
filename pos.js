@@ -1,5 +1,5 @@
 // NFC POS – pretend shop with seller / buyer roles and a pretend NFC Wallet
-import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive } from './store.js?v=1.69.0';
+import { createStore, shopWalletId, buyerWalletId, SHOP_STALE_MS, UNPAID, AUTO_PAY_MS, DAILY_AMOUNT, bkkToday, isLive, thaiDay, addDays, soldDay, PAID } from './store.js?v=1.72.0';
 
 const $ = s => document.querySelector(s);
 const fmt = n => Number(n || 0).toLocaleString('th-TH');
@@ -25,7 +25,6 @@ let deviceId = (() => {
 
 const EMOJIS = ['🍗','🍔','🍟','🥤','🍚','🍦','🧆','🌭','🍕','🥪','🌯','🍩','🍪','🧁','🍰','🍫','🍬','🍭','🥛','🧃','🍉','🍎','🍓','🥟','🍜','🧸','🎈','⭐'];
 const STATUS = { ordered: '🍳 กำลังทำ', served: '🍽 เสิร์ฟแล้ว', billing: '🧾 เรียกเก็บเงิน', paid: '✅ จ่ายแล้ว', ready: '✅ จ่ายแล้ว', done: '✅ จ่ายแล้ว', cancelled: '✖️ ยกเลิก' };
-const PAID = ['paid', 'ready', 'done'];
 
 const S = {
   me: JSON.parse(localStorage.getItem('nfc_me') || '{}'),
@@ -251,7 +250,7 @@ async function refresh() {
     S.loadErr = shopMissing() ? 'ไม่พบร้านนี้' : null;
     paintPics();   // รูปที่โหลดเสร็จระหว่างรอข้อมูลชุดอื่น
     notifyChanges();
-    render();
+    render(); paintSales();
     if (S.me.role === 'buyer') loadShopInfo();
   } catch (e) {
     if (stale()) return;
@@ -454,7 +453,7 @@ const TABS = {
   seller: [['incoming', '🛎', 'ออเดอร์'], ['manage', '🍽', 'เมนู'], ['jobs', '💪', 'งาน'], ['shopinfo', '🏪', 'ร้าน']],
 };
 // เขียน DOM เฉพาะเมื่อเนื้อหาเปลี่ยนจริง (กันจอกะพริบตอนรีเฟรชข้อมูลอัตโนมัติ)
-const lastHTML = new Map();
+const lastHTML = new WeakMap();
 function setHTML(el, html) {
   if (lastHTML.get(el) === html) return false;
   lastHTML.set(el, html); el.innerHTML = html; return true;
@@ -1076,7 +1075,7 @@ function withdrawSheet() {
       <button class="btn green grow" data-act="do-withdraw">ถอนเงิน</button></div>`);
 }
 function shopStats() {
-  const todays = S.orders.filter(o => PAID.includes(o.status) && isToday(o.paid_at || o.created_at));
+  const todays = S.orders.filter(o => PAID.includes(o.status) && soldDay(o) === thaiDay());
   const best = {}; todays.forEach(o => o.items.forEach(i => (best[i.name] = (best[i.name] || 0) + i.qty)));
   const top = Object.entries(best).sort((a, b) => b[1] - a[1])[0];
   return { sales: todays.reduce((s, o) => s + o.total, 0), count: todays.length, top };
@@ -1092,7 +1091,7 @@ function vShopInfo() {
       <div class="stat"><small>ขายดี</small><b class="sm">${st.top ? `${esc(st.top[0])}` : '-'}</b></div>
     </div>
     ${tiles([['sheet-hours', '⏰', shopLive(S.shop) ? 'ร้านเปิดอยู่' : 'ร้านปิดอยู่', S.shop.sched_on ? schedText(S.shop) : 'ตั้งเวลาเปิด-ปิด'],
-             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-history', '📜', 'ประวัติเงิน', 'ลิ้นชักร้าน']])}
+             ['sheet-customers', '👛', 'ลูกค้า', customers().length + ' คน'], ['sheet-sales', '📊', 'สรุปยอดขาย', 'วันนี้ · 7 วัน · 30 วัน']])}
     <p class="ver">${verText()} · ${S.store.mode === 'cloud' ? '☁️ ออนไลน์' : '💾 ในเครื่อง'}</p>`;
 }
 function shopInfoSheet() {
@@ -1123,8 +1122,77 @@ function customersSheet() {
     <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
 }
 function historySheet() {
-  openSheet(`<h2>📜 ${S.me.role === 'seller' ? 'ประวัติลิ้นชักร้าน' : 'ประวัติเงิน'}</h2>${txnList()}
+  openSheet(`<h2>📜 ประวัติเงิน</h2>${txnList()}
     <button class="btn ghost block" style="margin-top:12px" data-act="close">ปิด</button>`);
+}
+
+/* ================= สรุปยอดขาย (v1.72): วันนี้ / 7 วัน / 30 วัน / เลือกวัน ================= */
+// range = '1' | '7' | '30' | 'YYYY-MM-DD' · cache = ช่วงที่โหลดแล้ว (ล้างทุกครั้งที่เปิดหน้า) ออเดอร์ใหม่เติมจาก S.orders ไม่ต้องโหลดซ้ำ
+const sales = { range: '1', cache: new Map(), err: null };
+const salesOpen = () => !!$('#sales-body') && $('#overlay').classList.contains('on') && S.me.role === 'seller';
+function salesSpan() {
+  const today = thaiDay(), n = +sales.range;
+  return n ? { from: addDays(today, 1 - n), to: today, n } : { from: sales.range, to: sales.range, n: 1 };
+}
+const salesKey = ({ from, to }) => `${S.me.shop}|${from}|${to}`;
+const dayLabel = (day, opt) => new Date(day + 'T00:00:00Z').toLocaleDateString('th-TH', { timeZone: 'UTC', ...opt });
+const D_LONG = { weekday: 'short', day: 'numeric', month: 'short', year: '2-digit' }, D_SHORT = { day: 'numeric', month: 'short' };
+function salesSheet() {
+  sales.range = '1'; sales.cache.clear();
+  openSheet(`<div class="shead"><h2>📊 สรุปยอดขาย</h2><small id="sales-day" aria-live="polite"></small></div>
+    <div class="srange">${[['1', 'วันนี้'], ['7', '7 วัน'], ['30', '30 วัน']].map(([v, t]) => `<button data-srange="${v}">${t}</button>`).join('')}
+      <label class="scal" title="เลือกวัน"><span aria-hidden="true">📅</span><input type="date" id="sales-date" aria-label="เลือกวัน" max="${thaiDay()}"></label></div>
+    <div id="sales-body"></div>
+    <details class="fold"><summary>เงินเข้า-ออกลิ้นชักล่าสุด</summary><div id="sales-txns"></div></details>
+    <button class="btn ghost block" style="margin-top:8px" data-act="close">ปิด</button>`);
+  const inp = $('#sales-date');
+  inp.onclick = () => { try { inp.showPicker(); } catch {} };   // คอมพิวเตอร์: แตะตรงไหนของไอคอนก็เปิดปฏิทิน
+  inp.onchange = () => { if (inp.value && inp.value <= thaiDay()) pickSales(inp.value); };
+  pickSales('1');
+}
+function pickSales(range) { sales.range = range === thaiDay() ? '1' : range; sales.err = null; paintSales(); }
+async function loadSales() {
+  const span = salesSpan(), key = salesKey(span);
+  sales.err = null; sales.cache.set(key, null); paintSales();   // null = กำลังโหลด
+  try { sales.cache.set(key, await S.store.listSales(span.from, span.to)); }
+  catch (e) { sales.cache.delete(key); if (key === salesKey(salesSpan())) sales.err = errMsg(e); }
+  paintSales();
+}
+function paintSales() {
+  if (!salesOpen()) return;
+  const span = salesSpan(), key = salesKey(span), custom = !+sales.range;
+  document.querySelectorAll('[data-srange]').forEach(b => { b.classList.toggle('on', b.dataset.srange === sales.range); b.setAttribute('aria-pressed', b.dataset.srange === sales.range); });
+  $('.scal').classList.toggle('on', custom);
+  if (document.activeElement !== $('#sales-date')) $('#sales-date').value = custom ? sales.range : '';
+  setHTML($('#sales-txns'), txnList());
+  setText($('#sales-day'), span.n > 1 ? `${dayLabel(span.from, D_SHORT)} – ${dayLabel(span.to, { ...D_SHORT, year: '2-digit' })}` : dayLabel(span.to, D_LONG));
+  const rows = sales.cache.get(key);
+  if (!rows && sales.err) return setHTML($('#sales-body'), `<div class="sbox empty">${esc(sales.err)}<br><button class="btn sm" data-act="sales-retry">ลองใหม่</button></div>`);
+  if (rows === undefined) return loadSales();
+  if (rows === null) return setHTML($('#sales-body'), `<div class="sk-bar" style="height:74px"></div><div class="sk-bar" style="height:150px"></div>`);
+  // ข้อมูลสด: ออเดอร์ล่าสุดใน S.orders ทับของที่โหลดไว้
+  const all = new Map(rows.map(o => [o.id, o])); S.orders.forEach(o => all.set(o.id, o));
+  const list = [...all.values()].filter(o => PAID.includes(o.status) && soldDay(o) >= span.from && soldDay(o) <= span.to);
+  const total = list.reduce((s, o) => s + o.total, 0), menu = {};
+  list.forEach(o => (o.items || []).forEach(i => { const m = menu[i.name] ||= { name: i.name, emoji: i.emoji, qty: 0, sum: 0 }; m.qty += i.qty; m.sum += i.price * i.qty; }));
+  const top = Object.values(menu).sort((a, b) => b.qty - a.qty || b.sum - a.sum), qty = top.reduce((s, m) => s + m.qty, 0);
+  setHTML($('#sales-body'), `<div class="sbox shero"><div><small>ยอดขายรวม</small><b>${fmt(total)} ฿</b></div>
+      <div class="smini"><span><b>${fmt(list.length)}</b> ออเดอร์</span><span><b>${fmt(qty)}</b> ชิ้น</span><span>เฉลี่ย <b>${fmt(list.length ? Math.round(total / list.length) : 0)} ฿</b></span></div></div>
+    ${span.n > 1 ? salesChart(span, list) : ''}
+    ${top.length ? `<h4>ขายดี</h4><div class="sbox stop">${top.slice(0, span.n > 1 ? 3 : 5).map((m, i) => `<div><i>${i + 1}</i><span>${esc(m.emoji || '🍽️')} ${esc(m.name)}</span><small>${fmt(m.qty)} ชิ้น</small><b>${fmt(m.sum)} ฿</b></div>`).join('')}</div>`
+      : `<div class="sbox empty">ยังไม่มียอดขาย${span.n > 1 ? 'ในช่วงนี้' : custom ? 'ในวันที่เลือก' : 'วันนี้'}</div>`}`);
+}
+// แท่งยอดขายรายวัน แตะแท่ง = ดูวันนั้น
+function salesChart({ from, n }, list) {
+  const days = Array.from({ length: n }, (_, i) => ({ day: addDays(from, i), sum: 0, cnt: 0 }));
+  const by = new Map(days.map(d => [d.day, d])); list.forEach(o => { const d = by.get(soldDay(o)); d.sum += o.total; d.cnt++; });
+  const max = Math.max(...days.map(d => d.sum)); if (!max) return '';
+  const peak = days.findIndex(d => d.sum === max);
+  return `<div class="sbox schart n${n}">${days.map((d, i) => {
+    const tip = `${dayLabel(d.day, { weekday: 'short', ...D_SHORT })} · ${fmt(d.sum)} ฿ · ${d.cnt} ออเดอร์`;
+    const val = n === 7 ? d.sum > 0 : i === peak, lab = n === 7 || (n - 1 - i) % 7 === 0;
+    return `<button data-srange="${d.day}" title="${tip}" aria-label="${tip}"><span class="bar"><i style="height:${d.sum ? Math.max(3, d.sum / max * 100).toFixed(1) : 0}%">${val ? `<em>${fmtShort(d.sum)}</em>` : ''}</i></span>
+      <small>${lab ? (n === 7 ? `${dayLabel(d.day, { weekday: 'short' })}<br>` : '') + dayLabel(d.day, n === 7 ? { day: 'numeric' } : D_SHORT) : ''}</small></button>`; }).join('')}</div>`;
 }
 
 /* ---------------- event delegation ---------------- */
@@ -1149,6 +1217,7 @@ document.addEventListener('click', async e => {
     return;
   }
   if (d.wdset) { $('#wd-amt').value = d.wdset; return; }
+  if (d.srange) { sfx.tap(); return pickSales(d.srange); }
   if (d.user) return userSheet(S.users?.[+d.user]);
   if (d.deluser) return deleteUser(t);
   if (d.job) return jobSheet(S.jobs.find(j => j.id === +d.job));
@@ -1217,6 +1286,8 @@ document.addEventListener('click', async e => {
     case 'sheet-hours': return hoursSheet();
     case 'sheet-customers': return customersSheet();
     case 'sheet-history': return historySheet();
+    case 'sheet-sales': return salesSheet();
+    case 'sales-retry': return loadSales();
     case 'new-job': return editJobSheet({ emoji: '💪' });
     case 'go-jobs': S.tab = 'jobs'; $('#main').scrollTop = 0; return render();
     case 'save-shopinfo':
