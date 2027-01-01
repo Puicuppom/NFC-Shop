@@ -896,4 +896,5 @@ main.inst-card .linkbtn { display: block; width: fit-content; margin: 10px auto 
 .wchart .bar.out em { bottom: auto; top: calc(100% + 1px); }
 .wchart button:hover .bar.in i, .wchart button:focus-visible .bar.in i { background: #1f7a44; }
 .hello-row .hello { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hello-row .btn { flex: none; }
+.hello-row { gap: 6px; }
+.hello-row .btn { flex: none; padding-left: 8px; padding-right: 8px; }
